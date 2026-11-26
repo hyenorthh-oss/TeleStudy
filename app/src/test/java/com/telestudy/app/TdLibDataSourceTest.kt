@@ -4,6 +4,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.telestudy.app.data.media.TdLibDataSource
 import com.telestudy.app.data.telegram.TdLibStreamBridge
 import org.drinkless.tdlib.TdApi
@@ -13,12 +14,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 import java.io.InterruptedIOException
 import java.io.RandomAccessFile
 import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(UnstableApi::class)
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34])
 class TdLibDataSourceTest {
 
     @get:Rule
