@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -116,8 +117,13 @@ fun CourseDetailScreen(
 ) {
     val palette = TeleStudyTheme.palette
     val context = LocalContext.current
+    val listState = rememberLazyListState()
 
     var isSearchExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.searchQuery) {
+        listState.scrollToItem(0)
+    }
     var showCreateModuleDialog by remember { mutableStateOf(false) }
     var renamingModule by remember { mutableStateOf<String?>(null) }
     var movingLesson by remember { mutableStateOf<LessonUiModel?>(null) }
@@ -294,6 +300,7 @@ fun CourseDetailScreen(
         Spacer(Modifier.height(10.dp))
 
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
