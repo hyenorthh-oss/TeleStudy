@@ -286,7 +286,7 @@ fun LessonPlayerScreen(
 
             // Controls overlay (always hidden during PiP)
             if (!uiState.isInPipMode) {
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = controlsVisible,
                     enter = fadeIn(),
                     exit = fadeOut(),
