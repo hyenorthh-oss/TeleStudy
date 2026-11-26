@@ -103,6 +103,11 @@ class TeleStudyNavigationUiTest {
 
     @After
     fun tearDown() {
+        composeRule.waitForIdle()
+        runCatching {
+            composeRule.activityRule.scenario.close()
+        }
+        Thread.sleep(150L)
         db.close()
     }
 
