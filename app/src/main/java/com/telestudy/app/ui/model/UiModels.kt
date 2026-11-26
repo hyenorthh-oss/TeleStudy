@@ -48,6 +48,7 @@ data class LessonUiModel(
     val durationText: String,
     val durationSeconds: Long,
     val thumbnailPath: String?,
+    val thumbnailFileId: Int,
     val fileId: Int,
     val fileSize: Long,
     val lastPositionMs: Long,
@@ -61,7 +62,8 @@ data class ModuleGroupUiModel(
     val lessons: ImmutableList<LessonUiModel>,
     val completedCount: Int,
     val totalCount: Int,
-    val progressFraction: Float
+    val progressFraction: Float,
+    val isExpanded: Boolean
 )
 
 @Immutable
@@ -168,7 +170,12 @@ data class PlayerUiState(
     val studyTimerSeconds: Long = 0L,
     val currentPositionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val isPlaying: Boolean = false
+    val isPlaying: Boolean = false,
+    val resolvedLocalPath: String? = null,
+    val isBufferingStream: Boolean = true,
+    val bufferProgress: Float = 0f,
+    val bufferStatusText: String = "Preparando vídeo...",
+    val playerError: String? = null
 )
 
 @Immutable

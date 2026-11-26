@@ -53,6 +53,7 @@ fun LessonEntity.toUiModel(): LessonUiModel {
         durationText = TimeFormatters.formatDurationSeconds(durationSeconds),
         durationSeconds = durationSeconds,
         thumbnailPath = thumbnailPath,
+        thumbnailFileId = thumbnailFileId,
         fileId = fileId,
         fileSize = fileSize,
         lastPositionMs = lastPositionMs,

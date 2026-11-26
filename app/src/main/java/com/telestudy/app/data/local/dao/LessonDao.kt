@@ -30,6 +30,9 @@ interface LessonDao {
     @Query("UPDATE lessons SET thumbnailPath = :thumbnailPath WHERE thumbnailFileId = :thumbnailFileId AND thumbnailFileId != 0")
     suspend fun updateThumbnailPathByFileId(thumbnailFileId: Int, thumbnailPath: String)
 
+    @Query("UPDATE lessons SET fileId = :fileId, fileSize = :fileSize WHERE messageId = :messageId")
+    suspend fun updateFileMetadata(messageId: Long, fileId: Int, fileSize: Long)
+
     @Query("UPDATE lessons SET moduleName = :newModuleName WHERE chatId = :chatId AND moduleName = :oldModuleName")
     suspend fun renameModule(chatId: Long, oldModuleName: String, newModuleName: String)
 

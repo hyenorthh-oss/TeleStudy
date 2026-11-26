@@ -5,13 +5,15 @@ import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
+import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Rational
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
@@ -49,10 +52,13 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -73,6 +79,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -82,15 +89,13 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import com.telestudy.app.data.media.TdLibDataSource
-import com.telestudy.app.data.telegram.TdLibManager
 import com.telestudy.app.ui.model.PlayerUiState
 import com.telestudy.app.ui.theme.StudioCard
 import com.telestudy.app.ui.theme.StudioIconButton
@@ -101,16 +106,18 @@ import com.telestudy.app.ui.theme.TeleStudyTheme
 import com.telestudy.app.ui.theme.bounceClick
 import com.telestudy.app.ui.util.TimeFormatters
 import kotlinx.coroutines.delay
+import java.io.File
 
 @OptIn(UnstableApi::class)
 @Composable
 fun LessonPlayerScreen(
     uiState: PlayerUiState,
-    tdLibManager: TdLibManager,
-    onBack: () -> Unit,
+    onNavigateBack: () -> Unit,
     onNextLesson: (Long) -> Unit,
     onPlaybackSnapshot: (Long, Long, Boolean) -> Unit,
     onPersistProgress: (Long, Long) -> Unit,
+    onPlayerError: (String) -> Unit,
+    onRetryStream: () -> Unit,
     onMarkCompleted: (Boolean) -> Unit,
     onSpeedChanged: (Float) -> Unit,
     onFullscreenChanged: (Boolean) -> Unit,
@@ -129,13 +136,12 @@ fun LessonPlayerScreen(
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableFloatStateOf(0f) }
     var noteInput by remember { mutableStateOf("") }
+    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
 
     val speeds = remember { listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f) }
 
     val exoPlayer = remember(context) {
-        val dataSourceFactory = TdLibDataSource.Factory(tdLibManager)
         ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -147,26 +153,39 @@ fun LessonPlayerScreen(
             .build()
     }
 
-    // Load media when lesson changes
-    LaunchedEffect(lesson?.messageId, lesson?.fileId) {
-        if (lesson != null && lesson.fileId != 0) {
-            val streamUri = TdLibDataSource.buildStreamUri(lesson.fileId, lesson.fileSize)
-            val mediaItem = MediaItem.fromUri(streamUri)
-            exoPlayer.setMediaItem(mediaItem)
-            if (lesson.lastPositionMs > 2_000L && !lesson.isCompleted) {
-                exoPlayer.seekTo(lesson.lastPositionMs)
-            }
-            exoPlayer.prepare()
-            exoPlayer.playWhenReady = true
+    // Load local buffered file URI once TDLib reaches 512KB or download completion.
+    LaunchedEffect(uiState.resolvedLocalPath) {
+        val localPath = uiState.resolvedLocalPath ?: return@LaunchedEffect
+        val file = File(localPath)
+        if (!file.exists()) {
+            onPlayerError("Arquivo de vídeo ainda não disponível no cache local.")
+            return@LaunchedEffect
         }
+        val mediaItem = MediaItem.fromUri(Uri.fromFile(file))
+        exoPlayer.setMediaItem(mediaItem)
+        val resumePos = lesson?.lastPositionMs ?: 0L
+        if (resumePos > 2_000L && lesson?.isCompleted != true) {
+            exoPlayer.seekTo(resumePos)
+        }
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
     }
 
     LaunchedEffect(uiState.playbackSpeed) {
         exoPlayer.playbackParameters = PlaybackParameters(uiState.playbackSpeed)
     }
 
-    // Keep screen on & notify Activity about active playback for automatic PiP on Home
-    DisposableEffect(exoPlayer) {
+    // Immediate back navigation: exit fullscreen if landscape, otherwise popBackStack immediately.
+    BackHandler(enabled = true) {
+        if (uiState.isFullscreen) {
+            onFullscreenChanged(false)
+        } else {
+            onNavigateBack()
+        }
+    }
+
+    // Non-blocking release & asynchronous Dispatchers.IO progress persistence on exit.
+    DisposableEffect(Unit) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 onActivePlaybackChanged(isPlaying)
@@ -174,15 +193,34 @@ fun LessonPlayerScreen(
                     onPersistProgress(exoPlayer.currentPosition, exoPlayer.duration)
                 }
             }
+
+            override fun onPlayerError(error: PlaybackException) {
+                onActivePlaybackChanged(false)
+                val detail = error.cause?.localizedMessage ?: error.localizedMessage ?: "Falha ao reproduzir vídeo."
+                onPlayerError("Erro no player (${error.errorCodeName}): $detail")
+            }
         }
         exoPlayer.addListener(listener)
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         onDispose {
             onActivePlaybackChanged(false)
-            onPersistProgress(exoPlayer.currentPosition, exoPlayer.duration)
+            val savedPosition = exoPlayer.currentPosition.coerceAtLeast(0L)
+            val savedDuration = exoPlayer.duration.coerceAtLeast(0L)
+            onPersistProgress(savedPosition, savedDuration)
+
             exoPlayer.removeListener(listener)
-            exoPlayer.release()
+            exoPlayer.playWhenReady = false
+            playerViewRef?.player = null
+
+            // Post stop/release on Main looper after the back-navigation frame commits so UI never hitches.
+            Handler(Looper.getMainLooper()).post {
+                runCatching {
+                    exoPlayer.stop()
+                    exoPlayer.release()
+                }
+            }
+
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             activity?.let { act ->
@@ -192,7 +230,7 @@ fun LessonPlayerScreen(
         }
     }
 
-    // Sync fullscreen orientation and immersive system bars
+    // Sync fullscreen orientation and immersive system bars.
     LaunchedEffect(uiState.isFullscreen, uiState.isInPipMode) {
         val act = activity ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(act.window, view)
@@ -207,7 +245,7 @@ fun LessonPlayerScreen(
         }
     }
 
-    // Lightweight periodic position polling (Main looper read -> background persistence)
+    // Periodic UI snapshot every 500ms & Dispatchers.IO persistence every 5 seconds.
     LaunchedEffect(exoPlayer, lesson?.messageId) {
         var tickCount = 0
         while (true) {
@@ -218,23 +256,19 @@ fun LessonPlayerScreen(
             onPlaybackSnapshot(pos, dur, playing)
 
             tickCount++
-            if (tickCount % 4 == 0 && lesson != null && (playing || pos > 0L)) {
+            if (tickCount % 10 == 0 && lesson != null && (playing || pos > 0L)) {
                 onPersistProgress(pos, dur)
             }
             delay(500L)
         }
     }
 
-    // Auto-hide controls after 3.5 seconds while playing
+    // Auto-hide controls after 3.5 seconds while playing.
     LaunchedEffect(controlsVisible, uiState.isPlaying, uiState.isTouchLocked) {
         if (controlsVisible && uiState.isPlaying && !uiState.isTouchLocked) {
             delay(3_500L)
             controlsVisible = false
         }
-    }
-
-    BackHandler(enabled = uiState.isFullscreen) {
-        onFullscreenChanged(false)
     }
 
     val effectiveDurationMs = uiState.durationMs.takeIf { it > 0L }
@@ -274,15 +308,80 @@ fun LessonPlayerScreen(
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
                         player = exoPlayer
+                        playerViewRef = this
                     }
                 },
                 update = { playerView ->
+                    playerViewRef = playerView
                     if (playerView.player !== exoPlayer) {
                         playerView.player = exoPlayer
                     }
                 },
                 modifier = Modifier.fillMaxSize()
             )
+
+            // Buffering / Error Overlays
+            if (uiState.playerError != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.82f))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ErrorOutline,
+                        contentDescription = null,
+                        tint = palette.danger,
+                        modifier = Modifier.size(32.dp)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = uiState.playerError,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    StudioPrimaryButton(
+                        text = "Tentar novamente",
+                        icon = Icons.Rounded.Refresh,
+                        onClick = onRetryStream
+                    )
+                }
+            } else if (uiState.isBufferingStream && uiState.resolvedLocalPath == null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    CircularProgressIndicator(
+                        color = palette.accent,
+                        modifier = Modifier.size(30.dp),
+                        strokeWidth = 2.5.dp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = uiState.bufferStatusText,
+                        style = MaterialTheme.typography.bodyMedium.merge(TabularNumericStyle),
+                        color = Color.White,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(
+                        progress = { uiState.bufferProgress.coerceIn(0f, 1f) },
+                        color = palette.accent,
+                        trackColor = Color.White.copy(alpha = 0.2f),
+                        modifier = Modifier
+                            .fillMaxWidth(0.6f)
+                            .clip(CircleShape)
+                    )
+                }
+            }
 
             // Controls overlay (always hidden during PiP)
             if (!uiState.isInPipMode) {
@@ -312,7 +411,6 @@ fun LessonPlayerScreen(
                                 .background(Color.Black.copy(alpha = 0.45f))
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
-                            // Top bar: Back, Title, PiP, Touch Lock
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -324,7 +422,7 @@ fun LessonPlayerScreen(
                                     contentDescription = "Voltar",
                                     onClick = {
                                         if (uiState.isFullscreen) onFullscreenChanged(false)
-                                        else onBack()
+                                        else onNavigateBack()
                                     },
                                     size = 36.dp,
                                     iconSize = 16.dp,
@@ -366,55 +464,55 @@ fun LessonPlayerScreen(
                                 )
                             }
 
-                            // Center transport: -10s, Play/Pause, +10s
-                            Row(
-                                modifier = Modifier.align(Alignment.Center),
-                                horizontalArrangement = Arrangement.spacedBy(24.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                StudioIconButton(
-                                    icon = Icons.Rounded.Replay10,
-                                    contentDescription = "Voltar 10 segundos",
-                                    onClick = {
-                                        exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
-                                    },
-                                    size = 46.dp,
-                                    iconSize = 24.dp,
-                                    containerColor = Color.Black.copy(alpha = 0.6f),
-                                    borderColor = Color.White.copy(alpha = 0.25f),
-                                    tint = Color.White
-                                )
-                                StudioIconButton(
-                                    icon = if (uiState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = if (uiState.isPlaying) "Pausar" else "Reproduzir",
-                                    onClick = {
-                                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                                    },
-                                    size = 58.dp,
-                                    iconSize = 32.dp,
-                                    containerColor = palette.accent,
-                                    borderColor = palette.accent,
-                                    tint = palette.onAccent
-                                )
-                                StudioIconButton(
-                                    icon = Icons.Rounded.Forward10,
-                                    contentDescription = "Avançar 10 segundos",
-                                    onClick = {
-                                        val target = exoPlayer.currentPosition + 10_000L
-                                        val clamped = if (effectiveDurationMs > 0L) {
-                                            target.coerceAtMost(effectiveDurationMs)
-                                        } else target
-                                        exoPlayer.seekTo(clamped)
-                                    },
-                                    size = 46.dp,
-                                    iconSize = 24.dp,
-                                    containerColor = Color.Black.copy(alpha = 0.6f),
-                                    borderColor = Color.White.copy(alpha = 0.25f),
-                                    tint = Color.White
-                                )
+                            if (!uiState.isBufferingStream && uiState.playerError == null) {
+                                Row(
+                                    modifier = Modifier.align(Alignment.Center),
+                                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    StudioIconButton(
+                                        icon = Icons.Rounded.Replay10,
+                                        contentDescription = "Voltar 10 segundos",
+                                        onClick = {
+                                            exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
+                                        },
+                                        size = 46.dp,
+                                        iconSize = 24.dp,
+                                        containerColor = Color.Black.copy(alpha = 0.6f),
+                                        borderColor = Color.White.copy(alpha = 0.25f),
+                                        tint = Color.White
+                                    )
+                                    StudioIconButton(
+                                        icon = if (uiState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = if (uiState.isPlaying) "Pausar" else "Reproduzir",
+                                        onClick = {
+                                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                        },
+                                        size = 58.dp,
+                                        iconSize = 32.dp,
+                                        containerColor = palette.accent,
+                                        borderColor = palette.accent,
+                                        tint = palette.onAccent
+                                    )
+                                    StudioIconButton(
+                                        icon = Icons.Rounded.Forward10,
+                                        contentDescription = "Avançar 10 segundos",
+                                        onClick = {
+                                            val target = exoPlayer.currentPosition + 10_000L
+                                            val clamped = if (effectiveDurationMs > 0L) {
+                                                target.coerceAtMost(effectiveDurationMs)
+                                            } else target
+                                            exoPlayer.seekTo(clamped)
+                                        },
+                                        size = 46.dp,
+                                        iconSize = 24.dp,
+                                        containerColor = Color.Black.copy(alpha = 0.6f),
+                                        borderColor = Color.White.copy(alpha = 0.25f),
+                                        tint = Color.White
+                                    )
+                                }
                             }
 
-                            // Bottom seekbar + speeds + fullscreen toggle
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -544,7 +642,6 @@ fun LessonPlayerScreen(
                                 )
                             }
 
-                            // Active study timer badge
                             Row(
                                 modifier = Modifier
                                     .clip(CircleShape)

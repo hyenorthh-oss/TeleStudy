@@ -14,15 +14,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
 import java.io.File
@@ -59,6 +64,25 @@ data class ImportProgressState(
     val foundVideos: Int = 0
 )
 
+sealed interface VideoStreamPreparation {
+    data class Buffering(
+        val downloadedBytes: Long,
+        val targetBytes: Long,
+        val totalBytes: Long,
+        val statusMessage: String
+    ) : VideoStreamPreparation
+
+    data class Ready(
+        val fileId: Int,
+        val localPath: String,
+        val totalBytes: Long
+    ) : VideoStreamPreparation
+
+    data class Failed(
+        val message: String
+    ) : VideoStreamPreparation
+}
+
 class TdLibManager(
     private val context: Context,
     private val preferencesRepository: UserPreferencesRepository,
@@ -89,24 +113,57 @@ class TdLibManager(
     val fileUpdates: SharedFlow<TdApi.File> = _fileUpdates.asSharedFlow()
 
     private val lastDownloadSeekRequest = ConcurrentHashMap<Int, Long>()
+    private val requestedThumbIds = ConcurrentHashMap.newKeySet<Int>()
+    private val thumbnailQueue = Channel<Int>(capacity = 64)
+
+    init {
+        startThumbnailWorker()
+    }
+
+    private fun startThumbnailWorker() {
+        scope.launch {
+            for (thumbFileId in thumbnailQueue) {
+                if (client == null) continue
+                val cached = fileCache[thumbFileId]
+                val local = cached?.local
+                if (local != null && local.isDownloadingCompleted && local.path.isNotBlank()) {
+                    lessonDao.updateThumbnailPathByFileId(thumbFileId, local.path)
+                    continue
+                }
+                sendIgnoreResult(TdApi.DownloadFile(thumbFileId, 4, 0L, 0L, false))
+            }
+        }
+    }
+
+    fun requestThumbnail(thumbnailFileId: Int) {
+        if (thumbnailFileId == 0 || client == null) return
+        if (!requestedThumbIds.add(thumbnailFileId)) return
+        thumbnailQueue.trySend(thumbnailFileId)
+    }
 
     fun startIfNeeded() {
+        if (Build.FINGERPRINT.equals("robolectric", ignoreCase = true)) return
         if (client != null || !isInitializingClient.compareAndSet(false, true)) return
         scope.launch {
             try {
-                Client.setLogMessageHandler(0) { _, _ -> }
-            } catch (_: Throwable) {
+                try {
+                    Client.setLogMessageHandler(0) { _, _ -> }
+                } catch (_: Throwable) {
+                }
+                tdDbDir.mkdirs()
+                tdFilesDir.mkdirs()
+                val created = Client.create(
+                    { obj -> handleUpdate(obj) },
+                    { _ -> },
+                    { _ -> }
+                )
+                client = created
+                sendIgnoreResult(TdApi.SetLogVerbosityLevel(1))
+            } catch (err: UnsatisfiedLinkError) {
+                _authState.value = TdAuthState.Error("Biblioteca nativa TDLib indisponível: ${err.message}")
+            } finally {
+                isInitializingClient.set(false)
             }
-            tdDbDir.mkdirs()
-            tdFilesDir.mkdirs()
-            val created = Client.create(
-                { obj -> handleUpdate(obj) },
-                { _ -> },
-                { _ -> }
-            )
-            client = created
-            sendIgnoreResult(TdApi.SetLogVerbosityLevel(1))
-            isInitializingClient.set(false)
         }
     }
 
@@ -265,7 +322,6 @@ class TdLibManager(
                     serverSearch.chatIds?.forEach { chatIds.add(it) }
                 }
             } else {
-                // Ensure TDLib loads chats into local cache; 404 means all chats loaded.
                 sendSuspend(TdApi.LoadChats(TdApi.ChatListMain(), 100))
                 val mainChats = sendSuspend(TdApi.GetChats(TdApi.ChatListMain(), 150))
                 if (mainChats is TdApi.Chats) {
@@ -382,11 +438,6 @@ class TdLibManager(
                     lessonDao.upsertLessons(lessons)
                 }
 
-                // Trigger lightweight thumbnail downloads only for imported course videos.
-                parsed.thumbnailFileIds.forEach { thumbFileId ->
-                    sendIgnoreResult(TdApi.DownloadFile(thumbFileId, 16, 0L, 0L, false))
-                }
-
                 _importProgress.value = ImportProgressState(
                     isImporting = false,
                     statusText = "${lessons.size} aulas importadas",
@@ -400,6 +451,148 @@ class TdLibManager(
                 }
             }
         }
+
+    suspend fun resolveFreshLessonFile(
+        chatId: Long,
+        messageId: Long,
+        fallbackFileId: Int
+    ): TdApi.File? = withContext(Dispatchers.IO) {
+        val messageObj = sendSuspend(TdApi.GetMessage(chatId, messageId))
+        val freshFile = when (val msg = messageObj) {
+            is TdApi.Message -> when (val content = msg.content) {
+                is TdApi.MessageVideo -> content.video?.video
+                is TdApi.MessageDocument -> {
+                    val doc = content.document
+                    if (doc?.mimeType?.startsWith("video/", ignoreCase = true) == true) {
+                        doc.document
+                    } else null
+                }
+                else -> null
+            }
+            else -> null
+        }
+
+        if (freshFile != null) {
+            fileCache[freshFile.id] = freshFile
+            val size = freshFile.expectedSize.takeIf { it > 0L } ?: freshFile.size
+            lessonDao.updateFileMetadata(messageId, freshFile.id, size)
+            return@withContext freshFile
+        }
+
+        if (fallbackFileId != 0) getFileInfo(fallbackFileId) else null
+    }
+
+    fun prepareLessonVideoBuffer(
+        chatId: Long,
+        messageId: Long,
+        fallbackFileId: Int
+    ): Flow<VideoStreamPreparation> = channelFlow {
+        if (client == null) {
+            send(VideoStreamPreparation.Failed("Telegram não conectado. Conecte sua conta para reproduzir."))
+            return@channelFlow
+        }
+
+        send(
+            VideoStreamPreparation.Buffering(
+                downloadedBytes = 0L,
+                targetBytes = INITIAL_BUFFER_BYTES,
+                totalBytes = 0L,
+                statusMessage = "Obtendo arquivo atualizado do Telegram..."
+            )
+        )
+
+        val resolvedFile = resolveFreshLessonFile(chatId, messageId, fallbackFileId)
+        if (resolvedFile == null) {
+            send(VideoStreamPreparation.Failed("Não foi possível localizar o vídeo desta aula no Telegram."))
+            return@channelFlow
+        }
+
+        val currentFileId = resolvedFile.id
+        val totalSize = resolvedFile.expectedSize.takeIf { it > 0L } ?: resolvedFile.size
+        val targetBytes = if (totalSize in 1L until INITIAL_BUFFER_BYTES) totalSize else INITIAL_BUFFER_BYTES
+
+        fun isReadyToPlay(file: TdApi.File): String? {
+            val local = file.local ?: return null
+            val path = local.path
+            if (path.isNullOrBlank()) return null
+            val diskFile = File(path)
+            if (!diskFile.exists()) return null
+            val prefixReady = local.downloadedPrefixSize >= targetBytes && diskFile.length() >= targetBytes
+            return if (local.isDownloadingCompleted || prefixReady) path else null
+        }
+
+        isReadyToPlay(resolvedFile)?.let { readyPath ->
+            send(
+                VideoStreamPreparation.Ready(
+                    fileId = currentFileId,
+                    localPath = readyPath,
+                    totalBytes = totalSize
+                )
+            )
+            return@channelFlow
+        }
+
+        // Start sequential download from offset 0 with highest priority (32)
+        val downloadResult = sendSuspend(TdApi.DownloadFile(currentFileId, 32, 0L, 0L, false))
+        if (downloadResult is TdApi.Error) {
+            send(
+                VideoStreamPreparation.Failed(
+                    downloadResult.message ?: "Erro ao iniciar download do vídeo."
+                )
+            )
+            return@channelFlow
+        }
+
+        if (downloadResult is TdApi.File) {
+            fileCache[downloadResult.id] = downloadResult
+            isReadyToPlay(downloadResult)?.let { readyPath ->
+                send(
+                    VideoStreamPreparation.Ready(
+                        fileId = currentFileId,
+                        localPath = readyPath,
+                        totalBytes = totalSize
+                    )
+                )
+                return@channelFlow
+            }
+        }
+
+        val startMs = System.currentTimeMillis()
+        while (true) {
+            val latest = fileCache[currentFileId] ?: resolvedFile
+            val local = latest.local
+            val readyPath = isReadyToPlay(latest)
+            if (readyPath != null) {
+                send(
+                    VideoStreamPreparation.Ready(
+                        fileId = currentFileId,
+                        localPath = readyPath,
+                        totalBytes = totalSize
+                    )
+                )
+                break
+            }
+
+            val downloaded = local?.downloadedPrefixSize ?: 0L
+            send(
+                VideoStreamPreparation.Buffering(
+                    downloadedBytes = downloaded,
+                    targetBytes = targetBytes,
+                    totalBytes = totalSize,
+                    statusMessage = "Preparando buffer inicial (${downloaded / 1024} KB / ${targetBytes / 1024} KB)..."
+                )
+            )
+
+            if (System.currentTimeMillis() - startMs > 45_000L && downloaded == 0L) {
+                send(VideoStreamPreparation.Failed("Tempo esgotado aguardando resposta do Telegram."))
+                break
+            }
+
+            withTimeoutOrNull(400L) {
+                fileUpdates.first { it.id == currentFileId }
+            }
+        }
+    }
 
     suspend fun getFileInfo(fileId: Int): TdApi.File? {
         fileCache[fileId]?.let { return it }
@@ -447,6 +640,7 @@ class TdLibManager(
         listOf("videos", "temp", "documents").forEach { folder ->
             File(tdFilesDir, folder).deleteRecursively()
         }
+        requestedThumbIds.clear()
         cleared
     }
 
@@ -474,5 +668,9 @@ class TdLibManager(
             { _ -> deferred.complete(null) }
         )
         return deferred.await()
+    }
+
+    companion object {
+        const val INITIAL_BUFFER_BYTES = 512L * 1024L
     }
 }

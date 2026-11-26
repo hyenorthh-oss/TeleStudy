@@ -35,14 +35,17 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.telestudy.app.TeleStudyApplication
 import com.telestudy.app.data.preferences.UserPreferences
+import com.telestudy.app.data.preferences.UserPreferencesRepository
+import com.telestudy.app.data.repository.StudyRepository
+import com.telestudy.app.data.telegram.TdLibManager
 import com.telestudy.app.ui.screens.AppearanceAccountScreen
 import com.telestudy.app.ui.screens.CourseDetailScreen
 import com.telestudy.app.ui.screens.CoursesScreen
@@ -60,7 +63,7 @@ import com.telestudy.app.ui.viewmodel.StatsViewModel
 import com.telestudy.app.ui.viewmodel.TimerViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 
-private object Routes {
+internal object Routes {
     const val COURSES = "courses"
     const val SCHEDULE = "schedule"
     const val TIMER = "timer"
@@ -102,7 +105,9 @@ class MainActivity : ComponentActivity() {
 
             TeleStudyTheme(preferences = preferences) {
                 TeleStudyRoot(
-                    app = app,
+                    studyRepository = app.studyRepository,
+                    preferencesRepository = app.preferencesRepository,
+                    tdLibManager = app.tdLibManager,
                     isInPip = isInPip,
                     onActivePlaybackChanged = { active -> shouldAutoEnterPip = active }
                 )
@@ -130,18 +135,20 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun TeleStudyRoot(
-    app: TeleStudyApplication,
-    isInPip: Boolean,
-    onActivePlaybackChanged: (Boolean) -> Unit
+internal fun TeleStudyRoot(
+    studyRepository: StudyRepository,
+    preferencesRepository: UserPreferencesRepository,
+    tdLibManager: TdLibManager,
+    isInPip: Boolean = false,
+    onActivePlaybackChanged: (Boolean) -> Unit = {},
+    navController: NavHostController = rememberNavController()
 ) {
     val palette = TeleStudyTheme.palette
-    val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
     val timerViewModel: TimerViewModel = viewModel(
-        factory = TimerViewModel.Factory(app.studyRepository)
+        factory = TimerViewModel.Factory(studyRepository)
     )
 
     val showBottomBar = !isInPip && BottomTab.entries.any { it.route == currentRoute }
@@ -213,7 +220,7 @@ private fun TeleStudyRoot(
             ) {
                 composable(Routes.COURSES) {
                     val vm: CoursesViewModel = viewModel(
-                        factory = CoursesViewModel.Factory(app.studyRepository, app.tdLibManager)
+                        factory = CoursesViewModel.Factory(studyRepository, tdLibManager)
                     )
                     val state by vm.uiState.collectAsStateWithLifecycle()
                     CoursesScreen(
@@ -238,7 +245,7 @@ private fun TeleStudyRoot(
 
                 composable(Routes.SCHEDULE) {
                     val vm: ScheduleViewModel = viewModel(
-                        factory = ScheduleViewModel.Factory(app.studyRepository)
+                        factory = ScheduleViewModel.Factory(studyRepository)
                     )
                     val state by vm.uiState.collectAsStateWithLifecycle()
                     ScheduleScreen(
@@ -278,7 +285,7 @@ private fun TeleStudyRoot(
 
                 composable(Routes.STATS) {
                     val vm: StatsViewModel = viewModel(
-                        factory = StatsViewModel.Factory(app.studyRepository)
+                        factory = StatsViewModel.Factory(studyRepository)
                     )
                     val state by vm.uiState.collectAsStateWithLifecycle()
                     StatsScreen(
@@ -290,8 +297,8 @@ private fun TeleStudyRoot(
                 composable(Routes.APPEARANCE) {
                     val vm: AppearanceViewModel = viewModel(
                         factory = AppearanceViewModel.Factory(
-                            app.preferencesRepository,
-                            app.tdLibManager
+                            preferencesRepository,
+                            tdLibManager
                         )
                     )
                     val state by vm.uiState.collectAsStateWithLifecycle()
@@ -317,16 +324,22 @@ private fun TeleStudyRoot(
                     val chatId = entry.arguments?.getLong("chatId") ?: 0L
                     val vm: CourseDetailViewModel = viewModel(
                         key = "course_detail_$chatId",
-                        factory = CourseDetailViewModel.Factory(chatId, app.studyRepository)
+                        factory = CourseDetailViewModel.Factory(
+                            chatId = chatId,
+                            repository = studyRepository,
+                            tdLibManager = tdLibManager
+                        )
                     )
                     val state by vm.uiState.collectAsStateWithLifecycle()
                     CourseDetailScreen(
                         uiState = state,
                         onBack = { navController.popBackStack() },
                         onSelectViewMode = vm::setViewMode,
+                        onToggleModuleExpanded = vm::toggleModuleExpanded,
                         onCreateModule = vm::createModule,
                         onRenameModule = vm::renameModule,
                         onMoveLesson = vm::moveLessonToModule,
+                        onRequestThumbnail = vm::requestThumbnail,
                         onPlayLesson = { messageId ->
                             navController.navigate(Routes.player(chatId, messageId))
                         }
@@ -347,7 +360,8 @@ private fun TeleStudyRoot(
                         factory = LessonPlayerViewModel.Factory(
                             chatId = chatId,
                             lessonMessageId = messageId,
-                            repository = app.studyRepository
+                            repository = studyRepository,
+                            tdLibManager = tdLibManager
                         )
                     )
                     val state by vm.uiState.collectAsStateWithLifecycle()
@@ -356,8 +370,7 @@ private fun TeleStudyRoot(
                     }
                     LessonPlayerScreen(
                         uiState = state,
-                        tdLibManager = app.tdLibManager,
-                        onBack = { navController.popBackStack() },
+                        onNavigateBack = { navController.popBackStack() },
                         onNextLesson = { nextId ->
                             navController.navigate(Routes.player(chatId, nextId)) {
                                 popUpTo(Routes.player(chatId, messageId)) { inclusive = true }
@@ -365,6 +378,8 @@ private fun TeleStudyRoot(
                         },
                         onPlaybackSnapshot = vm::onPlaybackSnapshot,
                         onPersistProgress = vm::persistProgress,
+                        onPlayerError = vm::onPlayerError,
+                        onRetryStream = vm::prepareStream,
                         onMarkCompleted = vm::markCompleted,
                         onSpeedChanged = vm::setPlaybackSpeed,
                         onFullscreenChanged = vm::setFullscreen,

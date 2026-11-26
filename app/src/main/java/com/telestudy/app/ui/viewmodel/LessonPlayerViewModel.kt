@@ -4,10 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.telestudy.app.data.repository.StudyRepository
+import com.telestudy.app.data.telegram.TdLibManager
+import com.telestudy.app.data.telegram.VideoStreamPreparation
 import com.telestudy.app.ui.model.LessonNoteUiModel
 import com.telestudy.app.ui.model.PlayerUiState
 import com.telestudy.app.ui.util.TimeFormatters
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -15,6 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -23,7 +28,8 @@ import kotlinx.coroutines.launch
 class LessonPlayerViewModel(
     private val chatId: Long,
     private val lessonMessageId: Long,
-    private val repository: StudyRepository
+    private val repository: StudyRepository,
+    private val tdLibManager: TdLibManager? = null
 ) : ViewModel() {
 
     private data class PlayerRuntimeState(
@@ -34,12 +40,22 @@ class LessonPlayerViewModel(
         val studyTimerSeconds: Long = 0L,
         val currentPositionMs: Long = 0L,
         val durationMs: Long = 0L,
-        val isPlaying: Boolean = false
+        val isPlaying: Boolean = false,
+        val resolvedLocalPath: String? = null,
+        val isBufferingStream: Boolean = true,
+        val bufferProgress: Float = 0f,
+        val bufferStatusText: String = "Preparando vídeo...",
+        val playerError: String? = null
     )
 
     private val runtime = MutableStateFlow(PlayerRuntimeState())
     private var studyTickerJob: Job? = null
+    private var streamPrepJob: Job? = null
     private var unpersistedStudySeconds = 0
+
+    init {
+        prepareStream()
+    }
 
     val uiState: StateFlow<PlayerUiState> = combine(
         repository.observeLesson(lessonMessageId),
@@ -73,7 +89,12 @@ class LessonPlayerViewModel(
             studyTimerSeconds = state.studyTimerSeconds,
             currentPositionMs = state.currentPositionMs,
             durationMs = state.durationMs,
-            isPlaying = state.isPlaying
+            isPlaying = state.isPlaying,
+            resolvedLocalPath = state.resolvedLocalPath,
+            isBufferingStream = state.isBufferingStream,
+            bufferProgress = state.bufferProgress,
+            bufferStatusText = state.bufferStatusText,
+            playerError = state.playerError
         )
     }
         .flowOn(Dispatchers.Default)
@@ -82,6 +103,73 @@ class LessonPlayerViewModel(
             started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = PlayerUiState()
         )
+
+    fun prepareStream() {
+        val manager = tdLibManager ?: return
+        streamPrepJob?.cancel()
+        streamPrepJob = viewModelScope.launch(Dispatchers.IO) {
+            runtime.update {
+                it.copy(
+                    isBufferingStream = true,
+                    bufferProgress = 0f,
+                    bufferStatusText = "Conectando ao Telegram...",
+                    playerError = null,
+                    resolvedLocalPath = null
+                )
+            }
+            val lesson = repository.observeLesson(lessonMessageId).filterNotNull().first()
+            manager.prepareLessonVideoBuffer(
+                chatId = chatId,
+                messageId = lessonMessageId,
+                fallbackFileId = lesson.fileId
+            ).collect { prep ->
+                when (prep) {
+                    is VideoStreamPreparation.Buffering -> {
+                        val frac = if (prep.targetBytes > 0L) {
+                            (prep.downloadedBytes.toFloat() / prep.targetBytes.toFloat()).coerceIn(0f, 1f)
+                        } else 0f
+                        runtime.update {
+                            it.copy(
+                                isBufferingStream = true,
+                                bufferProgress = frac,
+                                bufferStatusText = prep.statusMessage,
+                                playerError = null
+                            )
+                        }
+                    }
+
+                    is VideoStreamPreparation.Ready -> {
+                        runtime.update {
+                            it.copy(
+                                isBufferingStream = false,
+                                bufferProgress = 1f,
+                                resolvedLocalPath = prep.localPath,
+                                playerError = null
+                            )
+                        }
+                    }
+
+                    is VideoStreamPreparation.Failed -> {
+                        runtime.update {
+                            it.copy(
+                                isBufferingStream = false,
+                                playerError = prep.message
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun onPlayerError(message: String) {
+        runtime.update {
+            it.copy(
+                isBufferingStream = false,
+                playerError = message
+            )
+        }
+    }
 
     fun onPlaybackSnapshot(positionMs: Long, durationMs: Long, isPlaying: Boolean) {
         runtime.update {
@@ -99,7 +187,7 @@ class LessonPlayerViewModel(
     }
 
     fun persistProgress(positionMs: Long, durationMs: Long) {
-        viewModelScope.launch {
+        CoroutineScope(Dispatchers.IO).launch {
             repository.saveLessonProgress(
                 messageId = lessonMessageId,
                 positionMs = positionMs,
@@ -112,7 +200,7 @@ class LessonPlayerViewModel(
     fun markCompleted(completed: Boolean) {
         val pos = runtime.value.currentPositionMs
         val dur = runtime.value.durationMs
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repository.saveLessonProgress(
                 messageId = lessonMessageId,
                 positionMs = pos,
@@ -139,13 +227,13 @@ class LessonPlayerViewModel(
     }
 
     fun addNote(timestampMs: Long, content: String) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repository.addLessonNote(lessonMessageId, timestampMs, content)
         }
     }
 
     fun deleteNote(noteId: Long) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repository.deleteLessonNote(noteId)
         }
     }
@@ -169,9 +257,10 @@ class LessonPlayerViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        streamPrepJob?.cancel()
         studyTickerJob?.cancel()
         val snap = runtime.value
-        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+        CoroutineScope(Dispatchers.IO).launch {
             repository.saveLessonProgress(
                 messageId = lessonMessageId,
                 positionMs = snap.currentPositionMs,
@@ -184,11 +273,12 @@ class LessonPlayerViewModel(
     class Factory(
         private val chatId: Long,
         private val lessonMessageId: Long,
-        private val repository: StudyRepository
+        private val repository: StudyRepository,
+        private val tdLibManager: TdLibManager? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return LessonPlayerViewModel(chatId, lessonMessageId, repository) as T
+            return LessonPlayerViewModel(chatId, lessonMessageId, repository, tdLibManager) as T
         }
     }
 }

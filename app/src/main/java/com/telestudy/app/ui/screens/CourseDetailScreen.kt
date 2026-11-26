@@ -1,7 +1,5 @@
 package com.telestudy.app.ui.screens
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -38,8 +36,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -74,14 +72,15 @@ fun CourseDetailScreen(
     uiState: CourseDetailUiState,
     onBack: () -> Unit,
     onSelectViewMode: (String) -> Unit,
+    onToggleModuleExpanded: (String, Boolean) -> Unit,
     onCreateModule: (String) -> Unit,
     onRenameModule: (String, String) -> Unit,
     onMoveLesson: (Long, String) -> Unit,
+    onRequestThumbnail: (Int) -> Unit,
     onPlayLesson: (Long) -> Unit
 ) {
     val palette = TeleStudyTheme.palette
     val context = LocalContext.current
-    val expandedState = remember { mutableStateMapOf<String, Boolean>() }
 
     var showCreateModuleDialog by remember { mutableStateOf(false) }
     var renamingModule by remember { mutableStateOf<String?>(null) }
@@ -200,42 +199,72 @@ fun CourseDetailScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        if (uiState.viewMode == CourseEntity.VIEW_MODE_MODULES) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(
-                    items = uiState.modules,
-                    key = { it.moduleName },
-                    contentType = { "module_group" }
-                ) { group ->
-                    val expanded = expandedState[group.moduleName] ?: (uiState.modules.firstOrNull()?.moduleName == group.moduleName)
-                    ModuleGroupCard(
-                        group = group,
-                        expanded = expanded,
-                        onToggleExpand = { expandedState[group.moduleName] = !expanded },
-                        onRename = { renamingModule = group.moduleName },
-                        onPlayLesson = onPlayLesson,
-                        onMoveLesson = { movingLesson = it }
-                    )
+        // Single virtualized flattened LazyColumn for 60fps+ even with hundreds of lessons.
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (uiState.viewMode == CourseEntity.VIEW_MODE_MODULES) {
+                uiState.modules.forEach { group ->
+                    item(
+                        key = "hdr_${group.moduleName}",
+                        contentType = "module_header"
+                    ) {
+                        ModuleHeaderRow(
+                            group = group,
+                            onToggleExpand = {
+                                onToggleModuleExpanded(group.moduleName, group.isExpanded)
+                            },
+                            onRename = { renamingModule = group.moduleName }
+                        )
+                    }
+
+                    if (group.isExpanded) {
+                        if (group.lessons.isEmpty()) {
+                            item(
+                                key = "empty_${group.moduleName}",
+                                contentType = "empty_module"
+                            ) {
+                                StudioCard(
+                                    containerColor = palette.surfaceElevated,
+                                    contentPadding = PaddingValues(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "Nenhuma aula neste módulo ainda. Mova aulas para cá usando o botão de mover.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = palette.textMuted
+                                    )
+                                }
+                            }
+                        } else {
+                            items(
+                                items = group.lessons,
+                                key = { "mod_${it.messageId}" },
+                                contentType = { "lesson_row" }
+                            ) { lesson ->
+                                LessonRowCard(
+                                    lesson = lesson,
+                                    showModuleLabel = false,
+                                    onRequestThumbnail = onRequestThumbnail,
+                                    onClick = { onPlayLesson(lesson.messageId) },
+                                    onMove = { movingLesson = lesson }
+                                )
+                            }
+                        }
+                    }
                 }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            } else {
                 items(
                     items = uiState.linearLessons,
-                    key = { it.messageId },
-                    contentType = { "linear_lesson" }
+                    key = { "lin_${it.messageId}" },
+                    contentType = { "lesson_row" }
                 ) { lesson ->
                     LessonRowCard(
                         lesson = lesson,
                         showModuleLabel = true,
+                        onRequestThumbnail = onRequestThumbnail,
                         onClick = { onPlayLesson(lesson.messageId) },
                         onMove = { movingLesson = lesson }
                     )
@@ -251,7 +280,6 @@ fun CourseDetailScreen(
             onDismiss = { showCreateModuleDialog = false },
             onConfirm = { newName ->
                 onCreateModule(newName)
-                expandedState[newName] = true
                 showCreateModuleDialog = false
             }
         )
@@ -311,25 +339,19 @@ private fun SegmentOption(
 }
 
 @Composable
-private fun ModuleGroupCard(
+private fun ModuleHeaderRow(
     group: ModuleGroupUiModel,
-    expanded: Boolean,
     onToggleExpand: () -> Unit,
-    onRename: () -> Unit,
-    onPlayLesson: (Long) -> Unit,
-    onMoveLesson: (LessonUiModel) -> Unit
+    onRename: () -> Unit
 ) {
     val palette = TeleStudyTheme.palette
 
     StudioCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(spring(dampingRatio = 0.8f, stiffness = 400f))
+        onClick = onToggleExpand,
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .bounceClick(pressedScale = 0.99f, onClick = onToggleExpand),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -355,7 +377,7 @@ private fun ModuleGroupCard(
             )
             Spacer(Modifier.width(8.dp))
             Icon(
-                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                imageVector = if (group.isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                 contentDescription = null,
                 tint = palette.textMuted
             )
@@ -363,27 +385,6 @@ private fun ModuleGroupCard(
 
         Spacer(Modifier.height(8.dp))
         StudioProgressBar(progress = group.progressFraction, height = 4.dp)
-
-        if (expanded && group.lessons.isNotEmpty()) {
-            Spacer(Modifier.height(10.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                group.lessons.forEach { lesson ->
-                    LessonRowCard(
-                        lesson = lesson,
-                        showModuleLabel = false,
-                        onClick = { onPlayLesson(lesson.messageId) },
-                        onMove = { onMoveLesson(lesson) }
-                    )
-                }
-            }
-        } else if (expanded) {
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "Nenhuma aula neste módulo ainda. Mova aulas para cá usando o botão de mover.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = palette.textMuted
-            )
-        }
     }
 }
 
@@ -391,12 +392,19 @@ private fun ModuleGroupCard(
 private fun LessonRowCard(
     lesson: LessonUiModel,
     showModuleLabel: Boolean,
+    onRequestThumbnail: (Int) -> Unit,
     onClick: () -> Unit,
     onMove: () -> Unit
 ) {
     val palette = TeleStudyTheme.palette
     val context = LocalContext.current
     val thumbShape = RoundedCornerShape(8.dp)
+
+    LaunchedEffect(lesson.messageId, lesson.thumbnailPath, lesson.thumbnailFileId) {
+        if (lesson.thumbnailPath == null && lesson.thumbnailFileId != 0) {
+            onRequestThumbnail(lesson.thumbnailFileId)
+        }
+    }
 
     StudioCard(
         onClick = onClick,
@@ -408,7 +416,6 @@ private fun LessonRowCard(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 16:9 thumbnail on the left
             Box(
                 modifier = Modifier
                     .width(124.dp)
