@@ -1,0 +1,110 @@
+package com.telestudy.app.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.telestudy.app.data.local.entity.CourseEntity
+import com.telestudy.app.data.repository.StudyRepository
+import com.telestudy.app.ui.model.CourseDetailUiState
+import com.telestudy.app.ui.model.ModuleGroupUiModel
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+class CourseDetailViewModel(
+    private val chatId: Long,
+    private val repository: StudyRepository
+) : ViewModel() {
+
+    private val emptyModules = MutableStateFlow<List<String>>(emptyList())
+
+    val uiState: StateFlow<CourseDetailUiState> = combine(
+        repository.observeCourse(chatId),
+        repository.observeLessonsForCourse(chatId),
+        emptyModules
+    ) { course, lessons, customModules ->
+        val lessonModels = lessons.map { it.toUiModel() }
+        val groupedMap = lessonModels.groupBy { it.moduleName }
+
+        val orderedModuleNames = LinkedHashSet<String>().apply {
+            groupedMap.keys.forEach { add(it) }
+            customModules.forEach { add(it) }
+        }
+
+        val moduleGroups = orderedModuleNames.map { moduleName ->
+            val groupLessons = groupedMap[moduleName].orEmpty()
+            val completed = groupLessons.count { it.isCompleted }
+            val total = groupLessons.size
+            val progress = if (total > 0) completed.toFloat() / total.toFloat() else 0f
+            ModuleGroupUiModel(
+                moduleName = moduleName,
+                lessons = groupLessons.toImmutableList(),
+                completedCount = completed,
+                totalCount = total,
+                progressFraction = progress
+            )
+        }.toImmutableList()
+
+        CourseDetailUiState(
+            course = course?.toUiModel(),
+            viewMode = course?.viewMode ?: CourseEntity.VIEW_MODE_MODULES,
+            modules = moduleGroups,
+            linearLessons = lessonModels.toImmutableList(),
+            customEmptyModules = orderedModuleNames.toImmutableList()
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = CourseDetailUiState()
+        )
+
+    fun setViewMode(mode: String) {
+        viewModelScope.launch {
+            repository.updateCourseViewMode(chatId, mode)
+        }
+    }
+
+    fun createModule(moduleName: String) {
+        val clean = moduleName.trim()
+        if (clean.isEmpty()) return
+        emptyModules.update { current ->
+            if (current.contains(clean)) current else current + clean
+        }
+    }
+
+    fun renameModule(oldName: String, newName: String) {
+        val clean = newName.trim()
+        if (clean.isEmpty() || clean == oldName) return
+        emptyModules.update { list ->
+            list.map { if (it == oldName) clean else it }
+        }
+        viewModelScope.launch {
+            repository.renameModule(chatId, oldName, clean)
+        }
+    }
+
+    fun moveLessonToModule(messageId: Long, targetModuleName: String) {
+        viewModelScope.launch {
+            repository.moveLessonToModule(messageId, targetModuleName)
+        }
+    }
+
+    class Factory(
+        private val chatId: Long,
+        private val repository: StudyRepository
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return CourseDetailViewModel(chatId, repository) as T
+        }
+    }
+}
