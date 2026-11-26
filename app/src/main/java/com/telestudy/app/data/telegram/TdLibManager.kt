@@ -658,11 +658,11 @@ class TdLibManager(
     private fun sendBlocking(function: TdApi.Function<*>, timeoutMs: Long = 3_000L): TdApi.Object? {
         val currentClient = client ?: return null
         val latch = CountDownLatch(1)
-        @Volatile var result: TdApi.Object? = null
+        val resultRef = java.util.concurrent.atomic.AtomicReference<TdApi.Object?>(null)
         currentClient.send(
             function,
             { obj ->
-                result = obj
+                resultRef.set(obj)
                 latch.countDown()
             },
             { _ ->
@@ -675,7 +675,7 @@ class TdLibManager(
             Thread.currentThread().interrupt()
             throw InterruptedIOException("TDLib request interrupted")
         }
-        return result
+        return resultRef.get()
     }
 
     private suspend fun sendSuspend(function: TdApi.Function<*>): TdApi.Object? {
