@@ -41,21 +41,17 @@ class LessonPlayerViewModel(
         val currentPositionMs: Long = 0L,
         val durationMs: Long = 0L,
         val isPlaying: Boolean = false,
-        val resolvedLocalPath: String? = null,
-        val isBufferingStream: Boolean = true,
-        val bufferProgress: Float = 0f,
-        val bufferStatusText: String = "Preparando vídeo...",
+        val fallbackLocalPath: String? = null,
+        val isPreparingFallback: Boolean = false,
+        val fallbackProgress: Float = 0f,
+        val fallbackStatusText: String = "",
         val playerError: String? = null
     )
 
     private val runtime = MutableStateFlow(PlayerRuntimeState())
     private var studyTickerJob: Job? = null
-    private var streamPrepJob: Job? = null
+    private var fallbackDownloadJob: Job? = null
     private var unpersistedStudySeconds = 0
-
-    init {
-        prepareStream()
-    }
 
     val uiState: StateFlow<PlayerUiState> = combine(
         repository.observeLesson(lessonMessageId),
@@ -90,10 +86,10 @@ class LessonPlayerViewModel(
             currentPositionMs = state.currentPositionMs,
             durationMs = state.durationMs,
             isPlaying = state.isPlaying,
-            resolvedLocalPath = state.resolvedLocalPath,
-            isBufferingStream = state.isBufferingStream,
-            bufferProgress = state.bufferProgress,
-            bufferStatusText = state.bufferStatusText,
+            fallbackLocalPath = state.fallbackLocalPath,
+            isPreparingFallback = state.isPreparingFallback,
+            fallbackProgress = state.fallbackProgress,
+            fallbackStatusText = state.fallbackStatusText,
             playerError = state.playerError
         )
     }
@@ -104,21 +100,47 @@ class LessonPlayerViewModel(
             initialValue = PlayerUiState()
         )
 
-    fun prepareStream() {
-        val manager = tdLibManager ?: return
-        streamPrepJob?.cancel()
-        streamPrepJob = viewModelScope.launch(Dispatchers.IO) {
+    fun onPlaybackError(errorMessage: String) {
+        val current = runtime.value
+        if (current.fallbackLocalPath == null && !current.isPreparingFallback && tdLibManager != null) {
+            startFullDownloadFallback()
+        } else {
             runtime.update {
                 it.copy(
-                    isBufferingStream = true,
-                    bufferProgress = 0f,
-                    bufferStatusText = "Conectando ao Telegram...",
-                    playerError = null,
-                    resolvedLocalPath = null
+                    isPreparingFallback = false,
+                    playerError = errorMessage
+                )
+            }
+        }
+    }
+
+    fun retryPlayback() {
+        fallbackDownloadJob?.cancel()
+        runtime.update {
+            it.copy(
+                fallbackLocalPath = null,
+                isPreparingFallback = false,
+                fallbackProgress = 0f,
+                fallbackStatusText = "",
+                playerError = null
+            )
+        }
+    }
+
+    private fun startFullDownloadFallback() {
+        val manager = tdLibManager ?: return
+        fallbackDownloadJob?.cancel()
+        fallbackDownloadJob = viewModelScope.launch(Dispatchers.IO) {
+            runtime.update {
+                it.copy(
+                    isPreparingFallback = true,
+                    fallbackProgress = 0f,
+                    fallbackStatusText = "Preparando arquivo de vídeo... 0%",
+                    playerError = null
                 )
             }
             val lesson = repository.observeLesson(lessonMessageId).filterNotNull().first()
-            manager.prepareLessonVideoBuffer(
+            manager.downloadFullFileForFallback(
                 chatId = chatId,
                 messageId = lessonMessageId,
                 fallbackFileId = lesson.fileId
@@ -130,9 +152,9 @@ class LessonPlayerViewModel(
                         } else 0f
                         runtime.update {
                             it.copy(
-                                isBufferingStream = true,
-                                bufferProgress = frac,
-                                bufferStatusText = prep.statusMessage,
+                                isPreparingFallback = true,
+                                fallbackProgress = frac,
+                                fallbackStatusText = prep.statusMessage,
                                 playerError = null
                             )
                         }
@@ -141,9 +163,9 @@ class LessonPlayerViewModel(
                     is VideoStreamPreparation.Ready -> {
                         runtime.update {
                             it.copy(
-                                isBufferingStream = false,
-                                bufferProgress = 1f,
-                                resolvedLocalPath = prep.localPath,
+                                isPreparingFallback = false,
+                                fallbackProgress = 1f,
+                                fallbackLocalPath = prep.localPath,
                                 playerError = null
                             )
                         }
@@ -152,22 +174,13 @@ class LessonPlayerViewModel(
                     is VideoStreamPreparation.Failed -> {
                         runtime.update {
                             it.copy(
-                                isBufferingStream = false,
+                                isPreparingFallback = false,
                                 playerError = prep.message
                             )
                         }
                     }
                 }
             }
-        }
-    }
-
-    fun onPlayerError(message: String) {
-        runtime.update {
-            it.copy(
-                isBufferingStream = false,
-                playerError = message
-            )
         }
     }
 
@@ -257,7 +270,7 @@ class LessonPlayerViewModel(
 
     override fun onCleared() {
         super.onCleared()
-        streamPrepJob?.cancel()
+        fallbackDownloadJob?.cancel()
         studyTickerJob?.cancel()
         val snap = runtime.value
         CoroutineScope(Dispatchers.IO).launch {

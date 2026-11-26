@@ -69,6 +69,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -93,9 +94,15 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.FileDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.telestudy.app.data.media.TdLibDataSource
+import com.telestudy.app.data.telegram.TdLibStreamBridge
 import com.telestudy.app.ui.model.PlayerUiState
 import com.telestudy.app.ui.theme.StudioCard
 import com.telestudy.app.ui.theme.StudioIconButton
@@ -112,6 +119,9 @@ import java.io.File
 @Composable
 fun LessonPlayerScreen(
     uiState: PlayerUiState,
+    chatId: Long,
+    lessonMessageId: Long,
+    tdLibManager: TdLibStreamBridge?,
     onNavigateBack: () -> Unit,
     onNextLesson: (Long) -> Unit,
     onPlaybackSnapshot: (Long, Long, Boolean) -> Unit,
@@ -137,11 +147,23 @@ fun LessonPlayerScreen(
     var scrubFraction by remember { mutableFloatStateOf(0f) }
     var noteInput by remember { mutableStateOf("") }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    var retryToken by remember { mutableIntStateOf(0) }
 
     val speeds = remember { listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f) }
 
-    val exoPlayer = remember(context) {
-        ExoPlayer.Builder(context)
+    val exoPlayer = remember(context, chatId, lessonMessageId) {
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                15_000,
+                50_000,
+                1_500,
+                3_000
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+
+        val builder = ExoPlayer.Builder(context)
+            .setLoadControl(loadControl)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -150,25 +172,59 @@ fun LessonPlayerScreen(
                 true
             )
             .setHandleAudioBecomingNoisy(true)
-            .build()
+
+        if (tdLibManager != null) {
+            builder.setMediaSourceFactory(
+                DefaultMediaSourceFactory(
+                    TdLibDataSource.Factory(tdLibManager, chatId, lessonMessageId)
+                )
+            )
+        }
+
+        builder.build()
     }
 
-    // Load local buffered file URI once TDLib reaches 512KB or download completion.
-    LaunchedEffect(uiState.resolvedLocalPath) {
-        val localPath = uiState.resolvedLocalPath ?: return@LaunchedEffect
-        val file = File(localPath)
-        if (!file.exists()) {
-            onPlayerError("Arquivo de vídeo ainda não disponível no cache local.")
-            return@LaunchedEffect
+    // Start progressive TDLib streaming immediately or switch to local file when fallback finishes.
+    LaunchedEffect(
+        lesson?.messageId,
+        lesson?.fileId,
+        uiState.fallbackLocalPath,
+        uiState.isPreparingFallback,
+        retryToken
+    ) {
+        val currentLesson = lesson ?: return@LaunchedEffect
+        if (uiState.isPreparingFallback) return@LaunchedEffect
+
+        val fallbackPath = uiState.fallbackLocalPath
+        if (!fallbackPath.isNullOrBlank()) {
+            val file = File(fallbackPath)
+            if (file.exists()) {
+                val mediaSource = ProgressiveMediaSource.Factory(FileDataSource.Factory())
+                    .createMediaSource(MediaItem.fromUri(Uri.fromFile(file)))
+                exoPlayer.setMediaSource(mediaSource)
+                val resumePos = currentLesson.lastPositionMs
+                if (resumePos > 2_000L && !currentLesson.isCompleted) {
+                    exoPlayer.seekTo(resumePos)
+                }
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = true
+                return@LaunchedEffect
+            }
         }
-        val mediaItem = MediaItem.fromUri(Uri.fromFile(file))
-        exoPlayer.setMediaItem(mediaItem)
-        val resumePos = lesson?.lastPositionMs ?: 0L
-        if (resumePos > 2_000L && lesson?.isCompleted != true) {
-            exoPlayer.seekTo(resumePos)
+
+        if (currentLesson.fileId != 0 && uiState.playerError == null) {
+            val streamUri = TdLibDataSource.buildStreamUri(
+                chatId = chatId,
+                messageId = currentLesson.messageId,
+                fileId = currentLesson.fileId
+            )
+            exoPlayer.setMediaItem(MediaItem.fromUri(streamUri))
+            if (currentLesson.lastPositionMs > 2_000L && !currentLesson.isCompleted) {
+                exoPlayer.seekTo(currentLesson.lastPositionMs)
+            }
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
         }
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
     }
 
     LaunchedEffect(uiState.playbackSpeed) {
@@ -213,7 +269,6 @@ fun LessonPlayerScreen(
             exoPlayer.playWhenReady = false
             playerViewRef?.player = null
 
-            // Post stop/release on Main looper after the back-navigation frame commits so UI never hitches.
             Handler(Looper.getMainLooper()).post {
                 runCatching {
                     exoPlayer.stop()
@@ -230,7 +285,6 @@ fun LessonPlayerScreen(
         }
     }
 
-    // Sync fullscreen orientation and immersive system bars.
     LaunchedEffect(uiState.isFullscreen, uiState.isInPipMode) {
         val act = activity ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(act.window, view)
@@ -263,7 +317,6 @@ fun LessonPlayerScreen(
         }
     }
 
-    // Auto-hide controls after 3.5 seconds while playing.
     LaunchedEffect(controlsVisible, uiState.isPlaying, uiState.isTouchLocked) {
         if (controlsVisible && uiState.isPlaying && !uiState.isTouchLocked) {
             delay(3_500L)
@@ -279,7 +332,6 @@ fun LessonPlayerScreen(
             .fillMaxSize()
             .background(if (uiState.isFullscreen || uiState.isInPipMode) Color.Black else palette.background)
     ) {
-        // Video Player Surface
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -320,8 +372,39 @@ fun LessonPlayerScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Buffering / Error Overlays
-            if (uiState.playerError != null) {
+            // Automatic fallback full-download progress overlay or unrecoverable error overlay
+            if (uiState.isPreparingFallback) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.78f))
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    CircularProgressIndicator(
+                        color = palette.accent,
+                        modifier = Modifier.size(30.dp),
+                        strokeWidth = 2.5.dp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = uiState.fallbackStatusText.ifBlank { "Preparando arquivo de vídeo..." },
+                        style = MaterialTheme.typography.bodyMedium.merge(TabularNumericStyle),
+                        color = Color.White,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(
+                        progress = { uiState.fallbackProgress.coerceIn(0f, 1f) },
+                        color = palette.accent,
+                        trackColor = Color.White.copy(alpha = 0.2f),
+                        modifier = Modifier
+                            .fillMaxWidth(0.6f)
+                            .clip(CircleShape)
+                    )
+                }
+            } else if (uiState.playerError != null) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -347,43 +430,14 @@ fun LessonPlayerScreen(
                     StudioPrimaryButton(
                         text = "Tentar novamente",
                         icon = Icons.Rounded.Refresh,
-                        onClick = onRetryStream
-                    )
-                }
-            } else if (uiState.isBufferingStream && uiState.resolvedLocalPath == null) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.72f))
-                        .padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    CircularProgressIndicator(
-                        color = palette.accent,
-                        modifier = Modifier.size(30.dp),
-                        strokeWidth = 2.5.dp
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = uiState.bufferStatusText,
-                        style = MaterialTheme.typography.bodyMedium.merge(TabularNumericStyle),
-                        color = Color.White,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        progress = { uiState.bufferProgress.coerceIn(0f, 1f) },
-                        color = palette.accent,
-                        trackColor = Color.White.copy(alpha = 0.2f),
-                        modifier = Modifier
-                            .fillMaxWidth(0.6f)
-                            .clip(CircleShape)
+                        onClick = {
+                            onRetryStream()
+                            retryToken++
+                        }
                     )
                 }
             }
 
-            // Controls overlay (always hidden during PiP)
             if (!uiState.isInPipMode) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = controlsVisible,
@@ -464,7 +518,7 @@ fun LessonPlayerScreen(
                                 )
                             }
 
-                            if (!uiState.isBufferingStream && uiState.playerError == null) {
+                            if (!uiState.isPreparingFallback && uiState.playerError == null) {
                                 Row(
                                     modifier = Modifier.align(Alignment.Center),
                                     horizontalArrangement = Arrangement.spacedBy(24.dp),
@@ -614,7 +668,6 @@ fun LessonPlayerScreen(
             }
         }
 
-        // Below-player workspace (portrait & non-PiP)
         if (!uiState.isFullscreen && !uiState.isInPipMode) {
             LazyColumn(
                 modifier = Modifier

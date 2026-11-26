@@ -31,7 +31,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
 import java.io.File
+import java.io.InterruptedIOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 sealed interface TdAuthState {
@@ -83,12 +86,19 @@ sealed interface VideoStreamPreparation {
     ) : VideoStreamPreparation
 }
 
+interface TdLibStreamBridge {
+    fun resolveFreshLessonFileSync(chatId: Long, messageId: Long, fallbackFileId: Int): TdApi.File?
+    fun getFileSync(fileId: Int): TdApi.File?
+    fun getFileDownloadedPrefixSizeSync(fileId: Int, offset: Long): Long
+    fun requestDownloadAtOffset(fileId: Int, offset: Long, force: Boolean = false)
+}
+
 class TdLibManager(
     private val context: Context,
     private val preferencesRepository: UserPreferencesRepository,
     private val courseDao: CourseDao,
     private val lessonDao: LessonDao
-) {
+) : TdLibStreamBridge {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val tdRootDir: File by lazy { File(context.filesDir, "tdlib") }
@@ -112,7 +122,7 @@ class TdLibManager(
     private val _fileUpdates = MutableSharedFlow<TdApi.File>(extraBufferCapacity = 256)
     val fileUpdates: SharedFlow<TdApi.File> = _fileUpdates.asSharedFlow()
 
-    private val lastDownloadSeekRequest = ConcurrentHashMap<Int, Long>()
+    private val lastDownloadOffsetRequest = ConcurrentHashMap<Int, Pair<Long, Long>>()
     private val requestedThumbIds = ConcurrentHashMap.newKeySet<Int>()
     private val thumbnailQueue = Channel<Int>(capacity = 64)
 
@@ -452,37 +462,67 @@ class TdLibManager(
             }
         }
 
+    override fun resolveFreshLessonFileSync(
+        chatId: Long,
+        messageId: Long,
+        fallbackFileId: Int
+    ): TdApi.File? {
+        val messageObj = sendBlocking(TdApi.GetMessage(chatId, messageId))
+        val freshFile = extractVideoFileFromMessage(messageObj)
+        if (freshFile != null) {
+            fileCache[freshFile.id] = freshFile
+            val size = maxOf(freshFile.size, freshFile.expectedSize)
+            scope.launch {
+                lessonDao.updateFileMetadata(messageId, freshFile.id, size)
+            }
+            return freshFile
+        }
+        return if (fallbackFileId != 0) getFileSync(fallbackFileId) else null
+    }
+
+    override fun getFileSync(fileId: Int): TdApi.File? {
+        val result = sendBlocking(TdApi.GetFile(fileId)) as? TdApi.File
+        if (result != null) {
+            fileCache[result.id] = result
+        }
+        return result ?: fileCache[fileId]
+    }
+
+    override fun getFileDownloadedPrefixSizeSync(fileId: Int, offset: Long): Long {
+        val result = sendBlocking(
+            TdApi.GetFileDownloadedPrefixSize(fileId, offset.coerceAtLeast(0L))
+        ) as? TdApi.FileDownloadedPrefixSize
+        return result?.size ?: 0L
+    }
+
+    override fun requestDownloadAtOffset(fileId: Int, offset: Long, force: Boolean) {
+        val safeOffset = offset.coerceAtLeast(0L)
+        val now = System.currentTimeMillis()
+        val previous = lastDownloadOffsetRequest[fileId]
+        if (!force && previous != null && previous.first == safeOffset && now - previous.second < 250L) {
+            return
+        }
+        lastDownloadOffsetRequest[fileId] = safeOffset to now
+        sendIgnoreResult(TdApi.DownloadFile(fileId, 32, safeOffset, 0L, false))
+    }
+
     suspend fun resolveFreshLessonFile(
         chatId: Long,
         messageId: Long,
         fallbackFileId: Int
     ): TdApi.File? = withContext(Dispatchers.IO) {
         val messageObj = sendSuspend(TdApi.GetMessage(chatId, messageId))
-        val freshFile = when (val msg = messageObj) {
-            is TdApi.Message -> when (val content = msg.content) {
-                is TdApi.MessageVideo -> content.video?.video
-                is TdApi.MessageDocument -> {
-                    val doc = content.document
-                    if (doc?.mimeType?.startsWith("video/", ignoreCase = true) == true) {
-                        doc.document
-                    } else null
-                }
-                else -> null
-            }
-            else -> null
-        }
-
+        val freshFile = extractVideoFileFromMessage(messageObj)
         if (freshFile != null) {
             fileCache[freshFile.id] = freshFile
-            val size = freshFile.expectedSize.takeIf { it > 0L } ?: freshFile.size
+            val size = maxOf(freshFile.size, freshFile.expectedSize)
             lessonDao.updateFileMetadata(messageId, freshFile.id, size)
             return@withContext freshFile
         }
-
         if (fallbackFileId != 0) getFileInfo(fallbackFileId) else null
     }
 
-    fun prepareLessonVideoBuffer(
+    fun downloadFullFileForFallback(
         chatId: Long,
         messageId: Long,
         fallbackFileId: Int
@@ -495,9 +535,9 @@ class TdLibManager(
         send(
             VideoStreamPreparation.Buffering(
                 downloadedBytes = 0L,
-                targetBytes = INITIAL_BUFFER_BYTES,
+                targetBytes = 1L,
                 totalBytes = 0L,
-                statusMessage = "Obtendo arquivo atualizado do Telegram..."
+                statusMessage = "Preparando arquivo de vídeo... 0%"
             )
         )
 
@@ -508,87 +548,50 @@ class TdLibManager(
         }
 
         val currentFileId = resolvedFile.id
-        val totalSize = resolvedFile.expectedSize.takeIf { it > 0L } ?: resolvedFile.size
-        val targetBytes = if (totalSize in 1L until INITIAL_BUFFER_BYTES) totalSize else INITIAL_BUFFER_BYTES
+        val totalSize = maxOf(resolvedFile.size, resolvedFile.expectedSize)
 
-        fun isReadyToPlay(file: TdApi.File): String? {
+        fun completedPath(file: TdApi.File): String? {
             val local = file.local ?: return null
-            val path = local.path
-            if (path.isNullOrBlank()) return null
-            val diskFile = File(path)
-            if (!diskFile.exists()) return null
-            val prefixReady = local.downloadedPrefixSize >= targetBytes && diskFile.length() >= targetBytes
-            return if (local.isDownloadingCompleted || prefixReady) path else null
+            if (!local.isDownloadingCompleted || local.path.isNullOrBlank()) return null
+            val diskFile = File(local.path)
+            return if (diskFile.exists()) local.path else null
         }
 
-        isReadyToPlay(resolvedFile)?.let { readyPath ->
-            send(
-                VideoStreamPreparation.Ready(
-                    fileId = currentFileId,
-                    localPath = readyPath,
-                    totalBytes = totalSize
-                )
-            )
+        completedPath(resolvedFile)?.let { readyPath ->
+            send(VideoStreamPreparation.Ready(currentFileId, readyPath, totalSize))
             return@channelFlow
         }
 
-        // Start sequential download from offset 0 with highest priority (32)
         val downloadResult = sendSuspend(TdApi.DownloadFile(currentFileId, 32, 0L, 0L, false))
         if (downloadResult is TdApi.Error) {
-            send(
-                VideoStreamPreparation.Failed(
-                    downloadResult.message ?: "Erro ao iniciar download do vídeo."
-                )
-            )
+            send(VideoStreamPreparation.Failed(downloadResult.message ?: "Erro ao baixar vídeo."))
             return@channelFlow
         }
 
-        if (downloadResult is TdApi.File) {
-            fileCache[downloadResult.id] = downloadResult
-            isReadyToPlay(downloadResult)?.let { readyPath ->
-                send(
-                    VideoStreamPreparation.Ready(
-                        fileId = currentFileId,
-                        localPath = readyPath,
-                        totalBytes = totalSize
-                    )
-                )
+        while (true) {
+            val latest = (sendSuspend(TdApi.GetFile(currentFileId)) as? TdApi.File)
+                ?: fileCache[currentFileId]
+                ?: resolvedFile
+
+            completedPath(latest)?.let { readyPath ->
+                send(VideoStreamPreparation.Ready(currentFileId, readyPath, totalSize))
                 return@channelFlow
             }
-        }
 
-        val startMs = System.currentTimeMillis()
-        while (true) {
-            val latest = fileCache[currentFileId] ?: resolvedFile
-            val local = latest.local
-            val readyPath = isReadyToPlay(latest)
-            if (readyPath != null) {
-                send(
-                    VideoStreamPreparation.Ready(
-                        fileId = currentFileId,
-                        localPath = readyPath,
-                        totalBytes = totalSize
-                    )
-                )
-                break
-            }
+            val knownTotal = maxOf(totalSize, latest.size, latest.expectedSize).coerceAtLeast(1L)
+            val downloaded = latest.local?.downloadedSize ?: 0L
+            val percent = ((downloaded * 100L) / knownTotal).toInt().coerceIn(0, 99)
 
-            val downloaded = local?.downloadedPrefixSize ?: 0L
             send(
                 VideoStreamPreparation.Buffering(
                     downloadedBytes = downloaded,
-                    targetBytes = targetBytes,
-                    totalBytes = totalSize,
-                    statusMessage = "Preparando buffer inicial (${downloaded / 1024} KB / ${targetBytes / 1024} KB)..."
+                    targetBytes = knownTotal,
+                    totalBytes = knownTotal,
+                    statusMessage = "Preparando arquivo de vídeo... $percent%"
                 )
             )
 
-            if (System.currentTimeMillis() - startMs > 45_000L && downloaded == 0L) {
-                send(VideoStreamPreparation.Failed("Tempo esgotado aguardando resposta do Telegram."))
-                break
-            }
-
-            withTimeoutOrNull(400L) {
+            withTimeoutOrNull(450L) {
                 fileUpdates.first { it.id == currentFileId }
             }
         }
@@ -606,27 +609,6 @@ class TdLibManager(
     }
 
     fun getCachedFile(fileId: Int): TdApi.File? = fileCache[fileId]
-
-    fun startStreamingDownload(fileId: Int, offset: Long = 0L) {
-        val now = System.currentTimeMillis()
-        val lastAt = lastDownloadSeekRequest[fileId] ?: 0L
-        if (offset > 0L && now - lastAt < 350L) return
-        lastDownloadSeekRequest[fileId] = now
-
-        sendIgnoreResult(
-            TdApi.DownloadFile(
-                fileId,
-                32,
-                offset.coerceAtLeast(0L),
-                0L,
-                false
-            )
-        )
-    }
-
-    fun cancelDownload(fileId: Int) {
-        sendIgnoreResult(TdApi.CancelDownloadFile(fileId, false))
-    }
 
     suspend fun calculateCacheSizeBytes(): Long = withContext(Dispatchers.IO) {
         val videosDir = File(tdFilesDir, "videos")
@@ -650,6 +632,20 @@ class TdLibManager(
         }
     }
 
+    private fun extractVideoFileFromMessage(obj: TdApi.Object?): TdApi.File? {
+        val msg = obj as? TdApi.Message ?: return null
+        return when (val content = msg.content) {
+            is TdApi.MessageVideo -> content.video?.video
+            is TdApi.MessageDocument -> {
+                val doc = content.document
+                if (doc?.mimeType?.startsWith("video/", ignoreCase = true) == true) {
+                    doc.document
+                } else null
+            }
+            else -> null
+        }
+    }
+
     private fun directorySize(dir: File): Long {
         if (!dir.exists()) return 0L
         return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
@@ -657,6 +653,29 @@ class TdLibManager(
 
     private fun sendIgnoreResult(function: TdApi.Function<*>) {
         client?.send(function, { _ -> }, { _ -> })
+    }
+
+    private fun sendBlocking(function: TdApi.Function<*>, timeoutMs: Long = 3_000L): TdApi.Object? {
+        val currentClient = client ?: return null
+        val latch = CountDownLatch(1)
+        @Volatile var result: TdApi.Object? = null
+        currentClient.send(
+            function,
+            { obj ->
+                result = obj
+                latch.countDown()
+            },
+            { _ ->
+                latch.countDown()
+            }
+        )
+        try {
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw InterruptedIOException("TDLib request interrupted")
+        }
+        return result
     }
 
     private suspend fun sendSuspend(function: TdApi.Function<*>): TdApi.Object? {
@@ -668,9 +687,5 @@ class TdLibManager(
             { _ -> deferred.complete(null) }
         )
         return deferred.await()
-    }
-
-    companion object {
-        const val INITIAL_BUFFER_BYTES = 512L * 1024L
     }
 }

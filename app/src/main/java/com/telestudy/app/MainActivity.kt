@@ -370,6 +370,9 @@ internal fun TeleStudyRoot(
                     }
                     LessonPlayerScreen(
                         uiState = state,
+                        chatId = chatId,
+                        lessonMessageId = messageId,
+                        tdLibManager = tdLibManager,
                         onNavigateBack = { navController.popBackStack() },
                         onNextLesson = { nextId ->
                             navController.navigate(Routes.player(chatId, nextId)) {
@@ -378,8 +381,8 @@ internal fun TeleStudyRoot(
                         },
                         onPlaybackSnapshot = vm::onPlaybackSnapshot,
                         onPersistProgress = vm::persistProgress,
-                        onPlayerError = vm::onPlayerError,
-                        onRetryStream = vm::prepareStream,
+                        onPlayerError = vm::onPlaybackError,
+                        onRetryStream = vm::retryPlayback,
                         onMarkCompleted = vm::markCompleted,
                         onSpeedChanged = vm::setPlaybackSpeed,
                         onFullscreenChanged = vm::setFullscreen,

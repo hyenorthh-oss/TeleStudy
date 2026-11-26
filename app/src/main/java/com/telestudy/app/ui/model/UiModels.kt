@@ -171,10 +171,10 @@ data class PlayerUiState(
     val currentPositionMs: Long = 0L,
     val durationMs: Long = 0L,
     val isPlaying: Boolean = false,
-    val resolvedLocalPath: String? = null,
-    val isBufferingStream: Boolean = true,
-    val bufferProgress: Float = 0f,
-    val bufferStatusText: String = "Preparando vídeo...",
+    val fallbackLocalPath: String? = null,
+    val isPreparingFallback: Boolean = false,
+    val fallbackProgress: Float = 0f,
+    val fallbackStatusText: String = "",
     val playerError: String? = null
 )
 
