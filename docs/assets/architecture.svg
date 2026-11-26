@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 410" width="1200" height="410" role="img" aria-label="Arquitetura técnica do TeleStudy: UI Compose, Streaming TDLib + Media3 e Persistência Room">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#10B981" />
+    </marker>
+    <marker id="arrowMuted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#71717A" />
+    </marker>
+    <clipPath id="archClip">
+      <rect width="1200" height="410" rx="18" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#archClip)">
+    <rect width="1200" height="410" fill="#09090B" />
+    <rect x="0.75" y="0.75" width="1198.5" height="408.5" rx="18" fill="none" stroke="#27272A" stroke-width="1.5" />
+
+    <text x="36" y="40" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="700" fill="#10B981" letter-spacing="1.4">ARQUITETURA &amp; FLUXO DE STREAMING</text>
+    <text x="1164" y="40" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" fill="#71717A">MVVM + StateFlow • 100% Local-First (exceto TDLib)</text>
+
+    <!-- Column 1: UI Layer -->
+    <g transform="translate(36, 70)">
+      <rect x="0" y="0" width="250" height="304" rx="14" fill="#18181B" stroke="#27272A" stroke-width="1.5" />
+      <rect x="0" y="0" width="250" height="38" rx="14" fill="#202024" />
+      <text x="125" y="24" text-anchor="middle" font-family="sans-serif" font-size="12.5" font-weight="700" fill="#F4F4F5">Camada UI (Jetpack Compose)</text>
+
+      <rect x="16" y="54" width="218" height="38" rx="8" fill="#09090B" stroke="#27272A" stroke-width="1" />
+      <text x="125" y="77" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="600" fill="#E4E4E7">Courses &amp; CourseDetailScreen</text>
+
+      <rect x="16" y="102" width="218" height="38" rx="8" fill="#09090B" stroke="#10B981" stroke-opacity="0.6" stroke-width="1" />
+      <text x="125" y="125" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="600" fill="#34D399">LessonPlayerScreen (PiP/Gestos)</text>
+
+      <rect x="16" y="150" width="218" height="38" rx="8" fill="#09090B" stroke="#27272A" stroke-width="1" />
+      <text x="125" y="173" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="600" fill="#E4E4E7">Schedule, Timer &amp; StatsScreen</text>
+
+      <rect x="16" y="198" width="218" height="38" rx="8" fill="#09090B" stroke="#27272A" stroke-width="1" />
+      <text x="125" y="221" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="600" fill="#E4E4E7">AppearanceAccountScreen</text>
+
+      <rect x="16" y="250" width="218" height="36" rx="8" fill="#10B981" fill-opacity="0.14" stroke="#10B981" stroke-opacity="0.4" stroke-width="1" />
+      <text x="125" y="272" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="600" fill="#34D399">7 ViewModels + StateFlow</text>
+    </g>
+
+    <!-- Arrows Col 1 -> Col 2 -->
+    <line x1="286" y1="150" x2="342" y2="150" stroke="#10B981" stroke-width="1.8" marker-end="url(#arrow)" />
+    <line x1="286" y1="290" x2="342" y2="290" stroke="#71717A" stroke-width="1.6" marker-end="url(#arrowMuted)" />
+
+    <!-- Column 2: Media & Domain -->
+    <g transform="translate(346, 70)">
+      <!-- Top Box: Media Streaming -->
+      <rect x="0" y="0" width="286" height="148" rx="14" fill="#18181B" stroke="#10B981" stroke-opacity="0.55" stroke-width="1.5" />
+      <text x="18" y="28" font-family="sans-serif" font-size="12.5" font-weight="700" fill="#34D399">Motor de Mídia &amp; Streaming</text>
+      <rect x="16" y="42" width="254" height="42" rx="8" fill="#09090B" stroke="#27272A" stroke-width="1" />
+      <text x="143" y="61" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="600" fill="#F4F4F5">Media3 ExoPlayer + PlaybackService</text>
+      <text x="143" y="76" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#71717A">MediaSessionService • Background Audio</text>
+      <rect x="16" y="94" width="254" height="40" rx="8" fill="#09090B" stroke="#27272A" stroke-width="1" />
+      <text x="143" y="112" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="600" fill="#E4E4E7">TdLibDataSource</text>
+      <text x="143" y="126" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#71717A">Seek por offset + Fallback automático</text>
+
+      <!-- Bottom Box: Repository & Backup -->
+      <rect x="0" y="164" width="286" height="140" rx="14" fill="#18181B" stroke="#27272A" stroke-width="1.5" />
+      <text x="18" y="192" font-family="sans-serif" font-size="12.5" font-weight="700" fill="#F4F4F5">Domínio, Cache &amp; Backup</text>
+      <rect x="16" y="206" width="254" height="38" rx="8" fill="#09090B" stroke="#27272A" stroke-width="1" />
+      <text x="143" y="229" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="600" fill="#E4E4E7">StudyRepository &amp; StreakCalculator</text>
+      <rect x="16" y="252" width="254" height="38" rx="8" fill="#09090B" stroke="#27272A" stroke-width="1" />
+      <text x="143" y="275" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="600" fill="#E4E4E7">BackupManager (.json) &amp; DataStore</text>
+    </g>
+
+    <!-- Arrows Col 2 -> Col 3 -->
+    <line x1="632" y1="144" x2="688" y2="144" stroke="#10B981" stroke-width="1.8" marker-end="url(#arrow)" />
+    <line x1="632" y1="296" x2="688" y2="296" stroke="#71717A" stroke-width="1.6" marker-end="url(#arrowMuted)" />
+
+    <!-- Column 3: TDLib & Room -->
+    <g transform="translate(692, 70)">
+      <!-- Top Box: TDLib -->
+      <rect x="0" y="0" width="246" height="148" rx="14" fill="#18181B" stroke="#06B6D4" stroke-opacity="0.55" stroke-width="1.5" />
+      <text x="18" y="28" font-family="sans-serif" font-size="12.5" font-weight="700" fill="#22D3EE">Camada Telegram (TDLib)</text>
+      <rect x="16" y="42" width="214" height="28" rx="7" fill="#09090B" stroke="#27272A" stroke-width="1" />
+      <text x="123" y="60" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="600" fill="#E4E4E7">TdLibManager (Auth + Sync)</text>
+      <rect x="16" y="76" width="214" height="28" rx="7" fill="#09090B" stroke="#27272A" stroke-width="1" />
+      <text x="123" y="94" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="600" fill="#E4E4E7">ModuleParser (Módulos/Tags)</text>
+      <rect x="16" y="110" width="214" height="28" rx="7" fill="#09090B" stroke="#27272A" stroke-width="1" />
+      <text x="123" y="128" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="600" fill="#E4E4E7">OfflineDownloadManager (Fila)</text>
+
+      <!-- Bottom Box: Room -->
+      <rect x="0" y="164" width="246" height="140" rx="14" fill="#18181B" stroke="#27272A" stroke-width="1.5" />
+      <text x="18" y="192" font-family="sans-serif" font-size="12.5" font-weight="700" fill="#F4F4F5">TeleStudyDatabase (Room)</text>
+      <text x="18" y="218" font-family="monospace" font-size="11" fill="#A1A1AA">• CourseEntity &amp; LessonEntity</text>
+      <text x="18" y="240" font-family="monospace" font-size="11" fill="#A1A1AA">• StudySubject &amp; ScheduleSlot</text>
+      <text x="18" y="262" font-family="monospace" font-size="11" fill="#A1A1AA">• StudyLogEntity (Heatmap)</text>
+      <text x="18" y="284" font-family="monospace" font-size="11" fill="#A1A1AA">• LessonNoteEntity (Notas)</text>
+    </g>
+
+    <!-- Arrow Col 3 -> Cloud -->
+    <line x1="938" y1="144" x2="988" y2="144" stroke="#06B6D4" stroke-width="1.8" marker-end="url(#arrow)" />
+
+    <!-- Column 4: External / Disk -->
+    <g transform="translate(992, 70)">
+      <rect x="0" y="0" width="172" height="148" rx="14" fill="#0B101B" stroke="#06B6D4" stroke-opacity="0.5" stroke-width="1.5" />
+      <circle cx="86" cy="52" r="24" fill="#06B6D4" fill-opacity="0.16" stroke="#06B6D4" stroke-opacity="0.6" stroke-width="1.2" />
+      <polygon points="75,52 96,43 92,63 85,56 80,60 82,54" fill="#22D3EE" />
+      <text x="86" y="96" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="700" fill="#F4F4F5">Telegram Cloud</text>
+      <text x="86" y="116" text-anchor="middle" font-family="sans-serif" font-size="10.5" fill="#94A3B8">Canais &amp; Grupos</text>
+      <text x="86" y="132" text-anchor="middle" font-family="sans-serif" font-size="10.5" fill="#94A3B8">API ID / Hash local</text>
+
+      <rect x="0" y="164" width="172" height="140" rx="14" fill="#18181B" stroke="#27272A" stroke-width="1.5" />
+      <text x="86" y="204" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="700" fill="#F4F4F5">Device Storage</text>
+      <text x="86" y="228" text-anchor="middle" font-family="sans-serif" font-size="10.5" fill="#A1A1AA">Cache TDLib local</text>
+      <text x="86" y="248" text-anchor="middle" font-family="sans-serif" font-size="10.5" fill="#A1A1AA">Aulas Offline</text>
+      <text x="86" y="268" text-anchor="middle" font-family="sans-serif" font-size="10.5" fill="#A1A1AA">Capas &amp; Thumbnails</text>
+      <text x="86" y="288" text-anchor="middle" font-family="sans-serif" font-size="10.5" fill="#10B981">Exportação .json</text>
+    </g>
+  </g>
+</svg>

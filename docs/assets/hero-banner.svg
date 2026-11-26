@@ -1,0 +1,153 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-label="TeleStudy — Plataforma de Estudos para Telegram no Android">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#09090B" />
+      <stop offset="55%" stop-color="#0D1117" />
+      <stop offset="100%" stop-color="#09090B" />
+    </linearGradient>
+    <radialGradient id="emeraldGlow" cx="78%" cy="42%" r="48%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.22" />
+      <stop offset="55%" stop-color="#10B981" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="cyanGlow" cx="18%" cy="85%" r="45%">
+      <stop offset="0%" stop-color="#06B6D4" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#06B6D4" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="accentBar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#06B6D4" />
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#27272A" stroke-width="0.6" stroke-opacity="0.45" />
+    </pattern>
+    <clipPath id="heroClip">
+      <rect x="0" y="0" width="1280" height="420" rx="20" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#heroClip)">
+    <rect width="1280" height="420" fill="url(#bgGrad)" />
+    <rect width="1280" height="420" fill="url(#grid)" />
+    <rect width="1280" height="420" fill="url(#emeraldGlow)" />
+    <rect width="1280" height="420" fill="url(#cyanGlow)" />
+
+    <!-- Subtle top accent hairline -->
+    <rect x="0" y="0" width="1280" height="3" fill="url(#accentBar)" />
+
+    <!-- Left column: Brand & Copy -->
+    <g transform="translate(72, 68)">
+      <!-- App Icon (matching ic_launcher_foreground.xml) -->
+      <rect x="0" y="0" width="68" height="68" rx="16" fill="#18181B" stroke="#27272A" stroke-width="1.5" />
+      <rect x="14" y="16" width="40" height="36" rx="7" fill="#10B981" />
+      <polygon points="29,25 29,43 44,34" fill="#09090B" />
+
+      <!-- Title & Version Pill -->
+      <text x="86" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="44" font-weight="800" fill="#F4F4F5" letter-spacing="-0.8">TeleStudy</text>
+      <g transform="translate(302, 7)">
+        <rect x="0" y="0" width="66" height="28" rx="14" fill="#10B981" fill-opacity="0.16" stroke="#10B981" stroke-opacity="0.55" stroke-width="1.2" />
+        <text x="33" y="19" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace" font-size="13" font-weight="700" fill="#34D399">v1.1</text>
+      </g>
+      <text x="86" y="61" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#10B981" letter-spacing="1.4">ANDROID STUDY STUDIO FOR TELEGRAM</text>
+
+      <!-- Headline -->
+      <text x="0" y="120" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="25" font-weight="600" fill="#E4E4E7">
+        Transforme canais e grupos do Telegram em uma
+      </text>
+      <text x="0" y="153" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="25" font-weight="600" fill="#E4E4E7">
+        plataforma completa de cursos, foco e progresso offline.
+      </text>
+
+      <!-- Subtitle -->
+      <text x="0" y="196" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15.5" fill="#A1A1AA">
+        Streaming progressivo via TDLib • Download offline em lote • Áudio em segundo plano
+      </text>
+      <text x="0" y="219" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15.5" fill="#A1A1AA">
+        Cronograma semanal • Pomodoro • Heatmap de consistência • Backup local em JSON
+      </text>
+
+      <!-- Tech Stack Pills -->
+      <g transform="translate(0, 250)">
+        <rect x="0" y="0" width="84" height="30" rx="8" fill="#18181B" stroke="#27272A" stroke-width="1" />
+        <text x="42" y="20" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="600" fill="#E4E4E7">Kotlin</text>
+
+        <rect x="94" y="0" width="136" height="30" rx="8" fill="#18181B" stroke="#27272A" stroke-width="1" />
+        <text x="162" y="20" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="600" fill="#E4E4E7">Jetpack Compose</text>
+
+        <rect x="240" y="0" width="108" height="30" rx="8" fill="#18181B" stroke="#27272A" stroke-width="1" />
+        <text x="294" y="20" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="600" fill="#E4E4E7">TDLib 1.8.56</text>
+
+        <rect x="358" y="0" width="138" height="30" rx="8" fill="#18181B" stroke="#27272A" stroke-width="1" />
+        <text x="427" y="20" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="600" fill="#E4E4E7">Media3 ExoPlayer</text>
+
+        <rect x="506" y="0" width="82" height="30" rx="8" fill="#18181B" stroke="#27272A" stroke-width="1" />
+        <text x="547" y="20" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="600" fill="#E4E4E7">Room</text>
+
+        <rect x="598" y="0" width="106" height="30" rx="8" fill="#10B981" fill-opacity="0.14" stroke="#10B981" stroke-opacity="0.4" stroke-width="1" />
+        <text x="651" y="20" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="600" fill="#34D399">Android 8.0+</text>
+      </g>
+    </g>
+
+    <!-- Right column: Studio Mini Preview Card -->
+    <g transform="translate(868, 50)">
+      <rect x="0" y="0" width="346" height="320" rx="18" fill="#18181B" stroke="#27272A" stroke-width="1.5" />
+      <!-- Window top bar -->
+      <circle cx="22" cy="22" r="5" fill="#27272A" />
+      <circle cx="38" cy="22" r="5" fill="#27272A" />
+      <circle cx="54" cy="22" r="5" fill="#10B981" />
+      <text x="324" y="26" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace" font-size="11" font-weight="600" fill="#71717A">STUDIO DARK</text>
+      <line x1="0" y1="40" x2="346" y2="40" stroke="#27272A" stroke-width="1" />
+
+      <!-- Active video player mock -->
+      <rect x="18" y="56" width="310" height="122" rx="10" fill="#09090B" stroke="#27272A" stroke-width="1" />
+      <rect x="26" y="64" width="48" height="20" rx="10" fill="#10B981" fill-opacity="0.2" stroke="#10B981" stroke-opacity="0.5" stroke-width="1" />
+      <text x="50" y="78" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace" font-size="11" font-weight="700" fill="#34D399">2.0x</text>
+      <rect x="254" y="64" width="66" height="20" rx="10" fill="#18181B" stroke="#27272A" stroke-width="1" />
+      <text x="287" y="78" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="600" fill="#E4E4E7">PiP • Audio</text>
+      <circle cx="173" cy="115" r="22" fill="#10B981" />
+      <polygon points="168,105 168,125 184,115" fill="#09090B" />
+      <!-- Seekbar -->
+      <rect x="30" y="158" width="286" height="5" rx="2.5" fill="#27272A" />
+      <rect x="30" y="158" width="194" height="5" rx="2.5" fill="#10B981" />
+      <circle cx="224" cy="160.5" r="5.5" fill="#10B981" />
+
+      <!-- Quick stats & heatmap mini strip -->
+      <rect x="18" y="192" width="149" height="54" rx="10" fill="#202024" stroke="#27272A" stroke-width="1" />
+      <text x="30" y="212" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#71717A">Sequência Atual</text>
+      <text x="30" y="234" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="17" font-weight="700" fill="#F4F4F5">14 dias</text>
+
+      <rect x="179" y="192" width="149" height="54" rx="10" fill="#202024" stroke="#27272A" stroke-width="1" />
+      <text x="191" y="212" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#71717A">Progresso do Curso</text>
+      <text x="191" y="234" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="17" font-weight="700" fill="#10B981">78% concluído</text>
+
+      <!-- Heatmap dots -->
+      <g transform="translate(18, 260)">
+        <rect x="0" y="0" width="310" height="44" rx="10" fill="#202024" stroke="#27272A" stroke-width="1" />
+        <text x="14" y="18" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="600" fill="#A1A1AA">Consistência (16 semanas)</text>
+        <g transform="translate(14, 24)">
+          <rect x="0" y="0" width="12" height="12" rx="3" fill="#27272A" />
+          <rect x="16" y="0" width="12" height="12" rx="3" fill="#10B981" fill-opacity="0.3" />
+          <rect x="32" y="0" width="12" height="12" rx="3" fill="#10B981" fill-opacity="0.55" />
+          <rect x="48" y="0" width="12" height="12" rx="3" fill="#10B981" fill-opacity="0.8" />
+          <rect x="64" y="0" width="12" height="12" rx="3" fill="#10B981" />
+          <rect x="80" y="0" width="12" height="12" rx="3" fill="#10B981" fill-opacity="0.55" />
+          <rect x="96" y="0" width="12" height="12" rx="3" fill="#10B981" />
+          <rect x="112" y="0" width="12" height="12" rx="3" fill="#27272A" />
+          <rect x="128" y="0" width="12" height="12" rx="3" fill="#10B981" fill-opacity="0.3" />
+          <rect x="144" y="0" width="12" height="12" rx="3" fill="#10B981" fill-opacity="0.8" />
+          <rect x="160" y="0" width="12" height="12" rx="3" fill="#10B981" />
+          <rect x="176" y="0" width="12" height="12" rx="3" fill="#10B981" />
+          <rect x="192" y="0" width="12" height="12" rx="3" fill="#10B981" fill-opacity="0.55" />
+          <rect x="208" y="0" width="12" height="12" rx="3" fill="#10B981" fill-opacity="0.8" />
+          <rect x="224" y="0" width="12" height="12" rx="3" fill="#10B981" />
+          <rect x="240" y="0" width="12" height="12" rx="3" fill="#10B981" />
+          <rect x="256" y="0" width="12" height="12" rx="3" fill="#10B981" fill-opacity="0.8" />
+          <rect x="272" y="0" width="12" height="12" rx="3" fill="#10B981" />
+        </g>
+      </g>
+    </g>
+
+    <!-- Outer rounded border -->
+    <rect x="0.75" y="0.75" width="1278.5" height="418.5" rx="20" fill="none" stroke="#27272A" stroke-width="1.5" />
+  </g>
+</svg>

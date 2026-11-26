@@ -1,0 +1,309 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 560" width="1280" height="560" role="img" aria-label="Preview das telas do TeleStudy: Cursos, Player, Cronograma/Timer e Estatísticas">
+  <defs>
+    <linearGradient id="screenBg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0D0D10" />
+      <stop offset="100%" stop-color="#09090B" />
+    </linearGradient>
+    <clipPath id="wrapClip">
+      <rect width="1280" height="560" rx="18" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#wrapClip)">
+    <rect width="1280" height="560" fill="#09090B" />
+    <rect x="0.75" y="0.75" width="1278.5" height="558.5" rx="18" fill="none" stroke="#27272A" stroke-width="1.5" />
+
+    <!-- Header bar -->
+    <text x="40" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="700" fill="#10B981" letter-spacing="1.4">INTERFACE STUDIO DARK</text>
+    <text x="1240" y="42" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#71717A">4 temas base • Cores RGB/HEX • Material 3</text>
+
+    <!-- PHONE 1: CURSOS -->
+    <g transform="translate(38, 66)">
+      <rect x="0" y="0" width="276" height="466" rx="28" fill="url(#screenBg)" stroke="#27272A" stroke-width="2" />
+      <rect x="108" y="10" width="60" height="5" rx="2.5" fill="#27272A" />
+
+      <!-- App Bar -->
+      <text x="18" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="18" font-weight="700" fill="#F4F4F5">TeleStudy</text>
+      <rect x="150" y="25" width="70" height="24" rx="12" fill="#18181B" stroke="#27272A" stroke-width="1" />
+      <circle cx="164" cy="37" r="4" fill="#10B981" />
+      <text x="174" y="41" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="600" fill="#F4F4F5">14 dias</text>
+      <circle cx="242" cy="37" r="13" fill="#18181B" stroke="#27272A" stroke-width="1" />
+      <circle cx="242" cy="37" r="4" fill="none" stroke="#A1A1AA" stroke-width="1.5" />
+
+      <!-- CTA Button -->
+      <rect x="18" y="60" width="240" height="36" rx="10" fill="#10B981" />
+      <text x="138" y="83" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="700" fill="#09090B">+ Escolher Curso</text>
+
+      <!-- Course Card 1 -->
+      <rect x="18" y="110" width="240" height="126" rx="14" fill="#18181B" stroke="#27272A" stroke-width="1" />
+      <rect x="30" y="122" width="44" height="44" rx="9" fill="#10B981" fill-opacity="0.18" stroke="#10B981" stroke-opacity="0.4" stroke-width="1" />
+      <polygon points="48,136 48,152 60,144" fill="#10B981" />
+      <text x="84" y="139" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13.5" font-weight="700" fill="#F4F4F5">Kotlin &amp; Compose Pro</text>
+      <text x="84" y="157" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#71717A">42 / 54 aulas • 18h 20m</text>
+      <rect x="30" y="180" width="216" height="6" rx="3" fill="#27272A" />
+      <rect x="30" y="180" width="168" height="6" rx="3" fill="#10B981" />
+      <text x="30" y="206" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#A1A1AA">Meta diária: 45m / 60m</text>
+      <text x="246" y="206" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace" font-size="11.5" font-weight="700" fill="#10B981">78%</text>
+      <rect x="30" y="216" width="80" height="10" rx="5" fill="#202024" />
+      <text x="70" y="224" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="8.5" fill="#A1A1AA">Módulo 04</text>
+
+      <!-- Course Card 2 -->
+      <rect x="18" y="248" width="240" height="118" rx="14" fill="#18181B" stroke="#27272A" stroke-width="1" />
+      <rect x="30" y="260" width="44" height="44" rx="9" fill="#06B6D4" fill-opacity="0.18" stroke="#06B6D4" stroke-opacity="0.4" stroke-width="1" />
+      <polygon points="48,274 48,290 60,282" fill="#06B6D4" />
+      <text x="84" y="277" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13.5" font-weight="700" fill="#F4F4F5">Arquitetura Android</text>
+      <text x="84" y="295" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#71717A">16 / 32 aulas • 11h 10m</text>
+      <rect x="30" y="318" width="216" height="6" rx="3" fill="#27272A" />
+      <rect x="30" y="318" width="108" height="6" rx="3" fill="#10B981" />
+      <text x="30" y="344" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#A1A1AA">12 aulas offline</text>
+      <text x="246" y="344" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace" font-size="11.5" font-weight="700" fill="#10B981">50%</text>
+
+      <!-- Bottom Nav -->
+      <rect x="2" y="414" width="272" height="50" rx="22" fill="#18181B" />
+      <text x="38" y="444" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" font-weight="700" fill="#10B981">Cursos</text>
+      <text x="105" y="444" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" fill="#71717A">Agenda</text>
+      <text x="172" y="444" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" fill="#71717A">Timer</text>
+      <text x="238" y="444" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" fill="#71717A">Stats</text>
+      <text x="138" y="484" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="600" fill="#E4E4E7">1. Hub de Cursos &amp; TDLib</text>
+    </g>
+
+    <!-- PHONE 2: PLAYER & NOTAS -->
+    <g transform="translate(348, 66)">
+      <rect x="0" y="0" width="276" height="466" rx="28" fill="url(#screenBg)" stroke="#27272A" stroke-width="2" />
+      <rect x="108" y="10" width="60" height="5" rx="2.5" fill="#27272A" />
+
+      <!-- 16:9 Video Area -->
+      <rect x="12" y="28" width="252" height="148" rx="12" fill="#000000" stroke="#27272A" stroke-width="1" />
+      <!-- Boost badge -->
+      <rect x="104" y="36" width="68" height="20" rx="10" fill="#18181B" stroke="#10B981" stroke-width="1" />
+      <text x="138" y="50" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace" font-size="10.5" font-weight="700" fill="#FFFFFF">2.0x &gt;&gt;</text>
+
+      <!-- Center controls -->
+      <circle cx="80" cy="100" r="15" fill="#18181B" fill-opacity="0.85" stroke="#3F3F46" stroke-width="1" />
+      <text x="80" y="104" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9" font-weight="700" fill="#FFFFFF">-10s</text>
+      <circle cx="138" cy="100" r="20" fill="#10B981" />
+      <rect x="133" y="92" width="3.5" height="16" rx="1" fill="#09090B" />
+      <rect x="140" y="92" width="3.5" height="16" rx="1" fill="#09090B" />
+      <circle cx="196" cy="100" r="15" fill="#18181B" fill-opacity="0.85" stroke="#3F3F46" stroke-width="1" />
+      <text x="196" y="104" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9" font-weight="700" fill="#FFFFFF">+10s</text>
+
+      <!-- Timeline & Speed chips -->
+      <rect x="22" y="142" width="232" height="4" rx="2" fill="#3F3F46" />
+      <rect x="22" y="142" width="146" height="4" rx="2" fill="#10B981" />
+      <text x="22" y="164" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace" font-size="9.5" fill="#E4E4E7">14:22 / 28:10</text>
+      <rect x="150" y="153" width="32" height="16" rx="4" fill="#10B981" />
+      <text x="166" y="164" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace" font-size="9" font-weight="700" fill="#09090B">1.5x</text>
+      <rect x="186" y="153" width="34" height="16" rx="4" fill="#18181B" stroke="#27272A" stroke-width="1" />
+      <text x="203" y="164" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="8.5" fill="#E4E4E7">PiP</text>
+      <rect x="224" y="153" width="30" height="16" rx="4" fill="#18181B" stroke="#27272A" stroke-width="1" />
+      <text x="239" y="164" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="8.5" fill="#E4E4E7">Lock</text>
+
+      <!-- Lesson Info + Background Audio Pill -->
+      <text x="18" y="198" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13.5" font-weight="700" fill="#F4F4F5">Aula 12 — Streams Reativos</text>
+      <text x="18" y="214" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#71717A">Módulo 03 • Coroutines &amp; Flow</text>
+
+      <rect x="18" y="226" width="240" height="30" rx="9" fill="#10B981" fill-opacity="0.14" stroke="#10B981" stroke-opacity="0.45" stroke-width="1" />
+      <text x="138" y="245" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="600" fill="#34D399">Modo Áudio ativo em segundo plano</text>
+
+      <!-- Complete & Next buttons -->
+      <rect x="18" y="266" width="116" height="32" rx="9" fill="#18181B" stroke="#27272A" stroke-width="1" />
+      <text x="76" y="286" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="600" fill="#10B981">Concluir Aula</text>
+      <rect x="142" y="266" width="116" height="32" rx="9" fill="#10B981" />
+      <text x="200" y="286" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="700" fill="#09090B">Próxima &gt;|</text>
+
+      <!-- Timestamped Notes -->
+      <text x="18" y="320" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="700" fill="#F4F4F5">Anotações Rápidas</text>
+      <rect x="18" y="330" width="240" height="44" rx="10" fill="#18181B" stroke="#27272A" stroke-width="1" />
+      <rect x="28" y="341" width="46" height="22" rx="6" fill="#10B981" fill-opacity="0.18" />
+      <text x="51" y="356" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace" font-size="10.5" font-weight="700" fill="#10B981">08:45</text>
+      <text x="82" y="356" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#E4E4E7">stateIn vs shareIn no ViewModel</text>
+
+      <rect x="18" y="382" width="240" height="44" rx="10" fill="#18181B" stroke="#27272A" stroke-width="1" />
+      <rect x="28" y="393" width="46" height="22" rx="6" fill="#10B981" fill-opacity="0.18" />
+      <text x="51" y="408" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace" font-size="10.5" font-weight="700" fill="#10B981">14:18</text>
+      <text x="82" y="408" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#E4E4E7">Backpressure com Channel.UNLIMITED</text>
+
+      <text x="138" y="484" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="600" fill="#E4E4E7">2. Player Gestos, PiP &amp; Notas</text>
+    </g>
+
+    <!-- PHONE 3: CRONOGRAMA & TIMER -->
+    <g transform="translate(658, 66)">
+      <rect x="0" y="0" width="276" height="466" rx="28" fill="url(#screenBg)" stroke="#27272A" stroke-width="2" />
+      <rect x="108" y="10" width="60" height="5" rx="2.5" fill="#27272A" />
+
+      <text x="18" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="17" font-weight="700" fill="#F4F4F5">Cronograma</text>
+      <rect x="150" y="25" width="52" height="24" rx="8" fill="#18181B" stroke="#27272A" stroke-width="1" />
+      <text x="176" y="41" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" font-weight="600" fill="#E4E4E7">+ Mat</text>
+      <rect x="208" y="25" width="50" height="24" rx="8" fill="#10B981" />
+      <text x="233" y="41" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" font-weight="700" fill="#09090B">+ Bloco</text>
+
+      <!-- 7-day compact grid -->
+      <g transform="translate(16, 62)">
+        <rect x="0" y="0" width="32" height="144" rx="7" fill="#18181B" stroke="#27272A" stroke-width="1" />
+        <text x="16" y="16" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#71717A">Seg</text>
+        <rect x="3" y="24" width="26" height="32" rx="5" fill="#10B981" />
+        <text x="16" y="43" text-anchor="middle" font-family="sans-serif" font-size="8" font-weight="700" fill="#09090B">KOT</text>
+
+        <rect x="35" y="0" width="32" height="144" rx="7" fill="#18181B" stroke="#27272A" stroke-width="1" />
+        <text x="51" y="16" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#71717A">Ter</text>
+        <rect x="38" y="24" width="26" height="32" rx="5" fill="#06B6D4" />
+        <text x="51" y="43" text-anchor="middle" font-family="sans-serif" font-size="8" font-weight="700" fill="#09090B">ARQ</text>
+
+        <rect x="70" y="0" width="32" height="144" rx="7" fill="#18181B" stroke="#10B981" stroke-width="1.4" />
+        <text x="86" y="16" text-anchor="middle" font-family="sans-serif" font-size="9" font-weight="700" fill="#10B981">Qua</text>
+        <rect x="73" y="24" width="26" height="32" rx="5" fill="#F59E0B" />
+        <text x="86" y="43" text-anchor="middle" font-family="sans-serif" font-size="8" font-weight="700" fill="#09090B">SQL</text>
+        <rect x="73" y="60" width="26" height="32" rx="5" fill="#8B5CF6" />
+        <text x="86" y="79" text-anchor="middle" font-family="sans-serif" font-size="8" font-weight="700" fill="#FFFFFF">KOT</text>
+
+        <rect x="105" y="0" width="32" height="144" rx="7" fill="#18181B" stroke="#27272A" stroke-width="1" />
+        <text x="121" y="16" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#71717A">Qui</text>
+        <rect x="108" y="24" width="26" height="32" rx="5" fill="#10B981" />
+        <text x="121" y="43" text-anchor="middle" font-family="sans-serif" font-size="8" font-weight="700" fill="#09090B">UI</text>
+
+        <rect x="140" y="0" width="32" height="144" rx="7" fill="#18181B" stroke="#27272A" stroke-width="1" />
+        <text x="156" y="16" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#71717A">Sex</text>
+        <rect x="143" y="24" width="26" height="32" rx="5" fill="#EF4444" />
+        <text x="156" y="43" text-anchor="middle" font-family="sans-serif" font-size="8" font-weight="700" fill="#FFFFFF">REV</text>
+
+        <rect x="175" y="0" width="32" height="144" rx="7" fill="#18181B" stroke="#27272A" stroke-width="1" />
+        <text x="191" y="16" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#71717A">Sáb</text>
+        <rect x="178" y="24" width="26" height="32" rx="5" fill="#06B6D4" />
+        <text x="191" y="43" text-anchor="middle" font-family="sans-serif" font-size="8" font-weight="700" fill="#09090B">LAB</text>
+
+        <rect x="210" y="0" width="34" height="144" rx="7" fill="#18181B" stroke="#27272A" stroke-width="1" />
+        <text x="227" y="16" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#71717A">Dom</text>
+      </g>
+
+      <!-- Divider + Pomodoro Clock preview -->
+      <text x="18" y="232" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="700" fill="#F4F4F5">Cronômetro de Foco</text>
+      <rect x="18" y="244" width="240" height="28" rx="9" fill="#18181B" stroke="#27272A" stroke-width="1" />
+      <rect x="21" y="247" width="116" height="22" rx="7" fill="#10B981" />
+      <text x="79" y="262" text-anchor="middle" font-family="sans-serif" font-size="10.5" font-weight="700" fill="#09090B">Pomodoro</text>
+      <text x="196" y="262" text-anchor="middle" font-family="sans-serif" font-size="10.5" fill="#71717A">Cronômetro</text>
+
+      <!-- Circular Arc -->
+      <circle cx="138" cy="346" r="56" fill="none" stroke="#27272A" stroke-width="8" />
+      <circle cx="138" cy="346" r="56" fill="none" stroke="#10B981" stroke-width="8" stroke-dasharray="255 352" stroke-linecap="round" transform="rotate(-90 138 346)" />
+      <text x="138" y="345" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace" font-size="22" font-weight="700" fill="#F4F4F5">18:40</text>
+      <text x="138" y="364" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#10B981">Kotlin &amp; Compose</text>
+
+      <rect x="44" y="418" width="188" height="32" rx="10" fill="#10B981" />
+      <text x="138" y="438" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#09090B">Iniciar Foco • 25m</text>
+
+      <text x="138" y="484" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="600" fill="#E4E4E7">3. Agenda 7 Dias &amp; Pomodoro</text>
+    </g>
+
+    <!-- PHONE 4: ESTATÍSTICAS & TEMAS -->
+    <g transform="translate(968, 66)">
+      <rect x="0" y="0" width="276" height="466" rx="28" fill="url(#screenBg)" stroke="#27272A" stroke-width="2" />
+      <rect x="108" y="10" width="60" height="5" rx="2.5" fill="#27272A" />
+
+      <text x="18" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="17" font-weight="700" fill="#F4F4F5">Estatísticas</text>
+
+      <!-- 2x2 Metric Grid -->
+      <rect x="18" y="58" width="116" height="60" rx="12" fill="#18181B" stroke="#27272A" stroke-width="1" />
+      <text x="28" y="77" font-family="sans-serif" font-size="10" fill="#71717A">Sequência Atual</text>
+      <text x="28" y="103" font-family="sans-serif" font-size="17" font-weight="700" fill="#F4F4F5">14 dias</text>
+
+      <rect x="142" y="58" width="116" height="60" rx="12" fill="#18181B" stroke="#27272A" stroke-width="1" />
+      <text x="152" y="77" font-family="sans-serif" font-size="10" fill="#71717A">Recorde</text>
+      <text x="152" y="103" font-family="sans-serif" font-size="17" font-weight="700" fill="#10B981">29 dias</text>
+
+      <rect x="18" y="126" width="116" height="60" rx="12" fill="#18181B" stroke="#27272A" stroke-width="1" />
+      <text x="28" y="145" font-family="sans-serif" font-size="10" fill="#71717A">Total de Horas</text>
+      <text x="28" y="171" font-family="sans-serif" font-size="17" font-weight="700" fill="#F4F4F5">64h 15m</text>
+
+      <rect x="142" y="126" width="116" height="60" rx="12" fill="#18181B" stroke="#27272A" stroke-width="1" />
+      <text x="152" y="145" font-family="sans-serif" font-size="10" fill="#71717A">Aulas Concluídas</text>
+      <text x="152" y="171" font-family="sans-serif" font-size="17" font-weight="700" fill="#F4F4F5">118</text>
+
+      <!-- Heatmap card -->
+      <rect x="18" y="198" width="240" height="122" rx="12" fill="#18181B" stroke="#27272A" stroke-width="1" />
+      <text x="30" y="219" font-family="sans-serif" font-size="12" font-weight="700" fill="#F4F4F5">Consistência de Estudos</text>
+      <g transform="translate(30, 230)">
+        <!-- Row 1 -->
+        <rect x="0" y="0" width="11" height="11" rx="2.5" fill="#202024" />
+        <rect x="14" y="0" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.3" />
+        <rect x="28" y="0" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.55" />
+        <rect x="42" y="0" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="56" y="0" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.8" />
+        <rect x="70" y="0" width="11" height="11" rx="2.5" fill="#202024" />
+        <rect x="84" y="0" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.55" />
+        <rect x="98" y="0" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="112" y="0" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="126" y="0" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.3" />
+        <rect x="140" y="0" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.8" />
+        <rect x="154" y="0" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="168" y="0" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="182" y="0" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.8" />
+        <rect x="196" y="0" width="11" height="11" rx="2.5" fill="#10B981" />
+        <!-- Row 2 -->
+        <rect x="0" y="15" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.55" />
+        <rect x="14" y="15" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="28" y="15" width="11" height="11" rx="2.5" fill="#202024" />
+        <rect x="42" y="15" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.8" />
+        <rect x="56" y="15" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="70" y="15" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.3" />
+        <rect x="84" y="15" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="98" y="15" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.8" />
+        <rect x="112" y="15" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.55" />
+        <rect x="126" y="15" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="140" y="15" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="154" y="15" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.8" />
+        <rect x="168" y="15" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.55" />
+        <rect x="182" y="15" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="196" y="15" width="11" height="11" rx="2.5" fill="#10B981" stroke="#F4F4F5" stroke-width="1.2" />
+        <!-- Row 3 -->
+        <rect x="0" y="30" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.3" />
+        <rect x="14" y="30" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.8" />
+        <rect x="28" y="30" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="42" y="30" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.55" />
+        <rect x="56" y="30" width="11" height="11" rx="2.5" fill="#202024" />
+        <rect x="70" y="30" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="84" y="30" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.8" />
+        <rect x="98" y="30" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="112" y="30" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.3" />
+        <rect x="126" y="30" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.8" />
+        <rect x="140" y="30" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="154" y="30" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.55" />
+        <rect x="168" y="30" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="182" y="30" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="196" y="30" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.8" />
+        <!-- Row 4 -->
+        <rect x="0" y="45" width="11" height="11" rx="2.5" fill="#202024" />
+        <rect x="14" y="45" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.55" />
+        <rect x="28" y="45" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="42" y="45" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="56" y="45" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.3" />
+        <rect x="70" y="45" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.8" />
+        <rect x="84" y="45" width="11" height="11" rx="2.5" fill="#202024" />
+        <rect x="98" y="45" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.55" />
+        <rect x="112" y="45" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="126" y="45" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="140" y="45" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.8" />
+        <rect x="154" y="45" width="11" height="11" rx="2.5" fill="#10B981" />
+        <rect x="168" y="45" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.55" />
+        <rect x="182" y="45" width="11" height="11" rx="2.5" fill="#10B981" fill-opacity="0.8" />
+        <rect x="196" y="45" width="11" height="11" rx="2.5" fill="#10B981" />
+      </g>
+      <text x="30" y="307" font-family="sans-serif" font-size="10" fill="#10B981">Hoje: 75 min • 3 aulas concluídas</text>
+
+      <!-- Theme & Backup strip -->
+      <rect x="18" y="332" width="240" height="112" rx="12" fill="#18181B" stroke="#27272A" stroke-width="1" />
+      <text x="30" y="353" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#F4F4F5">Aparência &amp; Backup JSON</text>
+      <circle cx="42" cy="376" r="10" fill="#10B981" stroke="#F4F4F5" stroke-width="1.5" />
+      <circle cx="68" cy="376" r="10" fill="#06B6D4" />
+      <circle cx="94" cy="376" r="10" fill="#F59E0B" />
+      <circle cx="120" cy="376" r="10" fill="#EF4444" />
+      <circle cx="146" cy="376" r="10" fill="#8B5CF6" />
+      <text x="168" y="380" font-family="monospace" font-size="10" fill="#A1A1AA">#10B981</text>
+      <rect x="30" y="398" width="104" height="32" rx="8" fill="#10B981" />
+      <text x="82" y="418" text-anchor="middle" font-family="sans-serif" font-size="10" font-weight="700" fill="#09090B">Exportar .json</text>
+      <rect x="142" y="398" width="104" height="32" rx="8" fill="#202024" stroke="#27272A" stroke-width="1" />
+      <text x="194" y="418" text-anchor="middle" font-family="sans-serif" font-size="10" font-weight="600" fill="#E4E4E7">Limpar Cache</text>
+
+      <text x="138" y="484" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="600" fill="#E4E4E7">4. Estatísticas, Temas &amp; Backup</text>
+    </g>
+  </g>
+</svg>
