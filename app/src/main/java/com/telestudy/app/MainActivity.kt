@@ -42,9 +42,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.telestudy.app.data.backup.BackupManager
+import com.telestudy.app.data.local.dao.LessonDao
 import com.telestudy.app.data.preferences.UserPreferences
 import com.telestudy.app.data.preferences.UserPreferencesRepository
 import com.telestudy.app.data.repository.StudyRepository
+import com.telestudy.app.data.telegram.OfflineDownloadManager
 import com.telestudy.app.data.telegram.TdLibManager
 import com.telestudy.app.ui.screens.AppearanceAccountScreen
 import com.telestudy.app.ui.screens.CourseDetailScreen
@@ -108,6 +111,9 @@ class MainActivity : ComponentActivity() {
                     studyRepository = app.studyRepository,
                     preferencesRepository = app.preferencesRepository,
                     tdLibManager = app.tdLibManager,
+                    lessonDao = app.database.lessonDao(),
+                    offlineDownloadManager = app.offlineDownloadManager,
+                    backupManager = app.backupManager,
                     isInPip = isInPip,
                     onActivePlaybackChanged = { active -> shouldAutoEnterPip = active }
                 )
@@ -139,6 +145,9 @@ internal fun TeleStudyRoot(
     studyRepository: StudyRepository,
     preferencesRepository: UserPreferencesRepository,
     tdLibManager: TdLibManager,
+    lessonDao: LessonDao,
+    offlineDownloadManager: OfflineDownloadManager,
+    backupManager: BackupManager,
     isInPip: Boolean = false,
     onActivePlaybackChanged: (Boolean) -> Unit = {},
     navController: NavHostController = rememberNavController()
@@ -297,8 +306,11 @@ internal fun TeleStudyRoot(
                 composable(Routes.APPEARANCE) {
                     val vm: AppearanceViewModel = viewModel(
                         factory = AppearanceViewModel.Factory(
-                            preferencesRepository,
-                            tdLibManager
+                            preferencesRepository = preferencesRepository,
+                            tdLibManager = tdLibManager,
+                            lessonDao = lessonDao,
+                            offlineDownloadManager = offlineDownloadManager,
+                            backupManager = backupManager
                         )
                     )
                     val state by vm.uiState.collectAsStateWithLifecycle()
@@ -308,7 +320,11 @@ internal fun TeleStudyRoot(
                         onSelectBaseTheme = vm::selectBaseTheme,
                         onSetAccentColor = vm::setAccentColor,
                         onSetCardCornerRadius = vm::setCardCornerRadius,
-                        onClearCache = vm::clearCache,
+                        onClearCompletedCache = vm::clearCompletedLessonsCache,
+                        onClearAllCache = vm::clearCache,
+                        onExportBackup = vm::exportBackup,
+                        onImportBackup = vm::importBackup,
+                        onDismissBanner = vm::dismissBanner,
                         onLogoutTelegram = vm::logoutTelegram,
                         onSubmitApiParameters = vm::submitApiParameters,
                         onSubmitPhone = vm::submitPhone,
@@ -327,19 +343,25 @@ internal fun TeleStudyRoot(
                         factory = CourseDetailViewModel.Factory(
                             chatId = chatId,
                             repository = studyRepository,
-                            tdLibManager = tdLibManager
+                            tdLibManager = tdLibManager,
+                            offlineDownloadManager = offlineDownloadManager
                         )
                     )
                     val state by vm.uiState.collectAsStateWithLifecycle()
                     CourseDetailScreen(
                         uiState = state,
                         onBack = { navController.popBackStack() },
+                        onSearchQueryChanged = vm::setSearchQuery,
                         onSelectViewMode = vm::setViewMode,
                         onToggleModuleExpanded = vm::toggleModuleExpanded,
                         onCreateModule = vm::createModule,
                         onRenameModule = vm::renameModule,
                         onMoveLesson = vm::moveLessonToModule,
                         onRequestThumbnail = vm::requestThumbnail,
+                        onRefreshOfflineStatus = vm::refreshOfflineStatus,
+                        onDownloadSingleLesson = vm::downloadSingleLesson,
+                        onDownloadBatchFromLesson = vm::downloadBatchFromLesson,
+                        onRemoveOfflineLesson = vm::removeOfflineLesson,
                         onPlayLesson = { messageId ->
                             navController.navigate(Routes.player(chatId, messageId))
                         }
@@ -387,6 +409,7 @@ internal fun TeleStudyRoot(
                         onSpeedChanged = vm::setPlaybackSpeed,
                         onFullscreenChanged = vm::setFullscreen,
                         onToggleTouchLock = vm::toggleTouchLock,
+                        onToggleBackgroundAudio = vm::toggleBackgroundAudio,
                         onAddNote = vm::addNote,
                         onDeleteNote = vm::deleteNote,
                         onActivePlaybackChanged = onActivePlaybackChanged

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Build
@@ -14,12 +15,12 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,9 +45,11 @@ import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
@@ -77,6 +80,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -84,12 +90,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -103,6 +114,8 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.telestudy.app.data.media.TdLibDataSource
 import com.telestudy.app.data.telegram.TdLibStreamBridge
+import com.telestudy.app.player.ActiveMediaBridge
+import com.telestudy.app.player.PlaybackService
 import com.telestudy.app.ui.model.PlayerUiState
 import com.telestudy.app.ui.theme.StudioCard
 import com.telestudy.app.ui.theme.StudioIconButton
@@ -132,6 +145,7 @@ fun LessonPlayerScreen(
     onSpeedChanged: (Float) -> Unit,
     onFullscreenChanged: (Boolean) -> Unit,
     onToggleTouchLock: () -> Unit,
+    onToggleBackgroundAudio: () -> Unit,
     onAddNote: (Long, String) -> Unit,
     onDeleteNote: (Long) -> Unit,
     onActivePlaybackChanged: (Boolean) -> Unit
@@ -139,6 +153,7 @@ fun LessonPlayerScreen(
     val palette = TeleStudyTheme.palette
     val context = LocalContext.current
     val view = LocalView.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val activity = remember(context) { context.findActivity() }
     val lesson = uiState.lesson
 
@@ -149,21 +164,24 @@ fun LessonPlayerScreen(
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     var retryToken by remember { mutableIntStateOf(0) }
 
+    // Gesture states
+    var playerBoxWidthPx by remember { mutableIntStateOf(0) }
+    var isSpeedBoostActive by remember { mutableStateOf(false) }
+    var seekFeedbackSide by remember { mutableStateOf<String?>(null) }
+    var seekFeedbackSeq by remember { mutableIntStateOf(0) }
+
     val speeds = remember { listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f) }
 
     val exoPlayer = remember(context, chatId, lessonMessageId) {
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                15_000,
-                50_000,
-                1_500,
-                3_000
-            )
+            .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
         val builder = ExoPlayer.Builder(context)
             .setLoadControl(loadControl)
+            .setSeekBackIncrementMs(10_000L)
+            .setSeekForwardIncrementMs(10_000L)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -184,7 +202,7 @@ fun LessonPlayerScreen(
         builder.build()
     }
 
-    // Start progressive TDLib streaming immediately or switch to local file when fallback finishes.
+    // Load media (streaming via TdLibDataSource or local fallback file)
     LaunchedEffect(
         lesson?.messageId,
         lesson?.fileId,
@@ -195,12 +213,21 @@ fun LessonPlayerScreen(
         val currentLesson = lesson ?: return@LaunchedEffect
         if (uiState.isPreparingFallback) return@LaunchedEffect
 
+        val metadata = MediaMetadata.Builder()
+            .setTitle(currentLesson.title)
+            .setArtist(currentLesson.moduleName)
+            .build()
+
         val fallbackPath = uiState.fallbackLocalPath
         if (!fallbackPath.isNullOrBlank()) {
             val file = File(fallbackPath)
             if (file.exists()) {
+                val mediaItem = MediaItem.Builder()
+                    .setUri(Uri.fromFile(file))
+                    .setMediaMetadata(metadata)
+                    .build()
                 val mediaSource = ProgressiveMediaSource.Factory(FileDataSource.Factory())
-                    .createMediaSource(MediaItem.fromUri(Uri.fromFile(file)))
+                    .createMediaSource(mediaItem)
                 exoPlayer.setMediaSource(mediaSource)
                 val resumePos = currentLesson.lastPositionMs
                 if (resumePos > 2_000L && !currentLesson.isCompleted) {
@@ -218,7 +245,11 @@ fun LessonPlayerScreen(
                 messageId = currentLesson.messageId,
                 fileId = currentLesson.fileId
             )
-            exoPlayer.setMediaItem(MediaItem.fromUri(streamUri))
+            val mediaItem = MediaItem.Builder()
+                .setUri(streamUri)
+                .setMediaMetadata(metadata)
+                .build()
+            exoPlayer.setMediaItem(mediaItem)
             if (currentLesson.lastPositionMs > 2_000L && !currentLesson.isCompleted) {
                 exoPlayer.seekTo(currentLesson.lastPositionMs)
             }
@@ -227,11 +258,55 @@ fun LessonPlayerScreen(
         }
     }
 
-    LaunchedEffect(uiState.playbackSpeed) {
-        exoPlayer.playbackParameters = PlaybackParameters(uiState.playbackSpeed)
+    // Apply normal speed or temporary 2.0x long-press boost
+    LaunchedEffect(uiState.playbackSpeed, isSpeedBoostActive) {
+        val targetSpeed = if (isSpeedBoostActive) 2.0f else uiState.playbackSpeed
+        exoPlayer.playbackParameters = PlaybackParameters(targetSpeed)
     }
 
-    // Immediate back navigation: exit fullscreen if landscape, otherwise popBackStack immediately.
+    // Auto-clear double-tap feedback badge
+    LaunchedEffect(seekFeedbackSeq) {
+        if (seekFeedbackSide != null) {
+            delay(650L)
+            seekFeedbackSide = null
+        }
+    }
+
+    // Manage background audio MediaSessionService & auto-PiP state
+    LaunchedEffect(uiState.isBackgroundAudioEnabled, uiState.isPlaying) {
+        onActivePlaybackChanged(uiState.isPlaying && !uiState.isBackgroundAudioEnabled)
+        if (uiState.isBackgroundAudioEnabled) {
+            ActiveMediaBridge.attachPlayer(exoPlayer)
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, PlaybackService::class.java)
+                )
+            }
+        } else {
+            runCatching {
+                context.stopService(Intent(context, PlaybackService::class.java))
+            }
+            ActiveMediaBridge.detachPlayer(exoPlayer)
+        }
+    }
+
+    // Pause automatically on ON_STOP when background audio and PiP are disabled
+    DisposableEffect(lifecycleOwner, uiState.isBackgroundAudioEnabled, uiState.isInPipMode) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP &&
+                !uiState.isBackgroundAudioEnabled &&
+                !uiState.isInPipMode
+            ) {
+                exoPlayer.pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     BackHandler(enabled = true) {
         if (uiState.isFullscreen) {
             onFullscreenChanged(false)
@@ -240,11 +315,10 @@ fun LessonPlayerScreen(
         }
     }
 
-    // Non-blocking release & asynchronous Dispatchers.IO progress persistence on exit.
     DisposableEffect(Unit) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                onActivePlaybackChanged(isPlaying)
+                onActivePlaybackChanged(isPlaying && !uiState.isBackgroundAudioEnabled)
                 if (!isPlaying) {
                     onPersistProgress(exoPlayer.currentPosition, exoPlayer.duration)
                 }
@@ -268,6 +342,10 @@ fun LessonPlayerScreen(
             exoPlayer.removeListener(listener)
             exoPlayer.playWhenReady = false
             playerViewRef?.player = null
+            ActiveMediaBridge.detachPlayer(exoPlayer)
+            runCatching {
+                context.stopService(Intent(context, PlaybackService::class.java))
+            }
 
             Handler(Looper.getMainLooper()).post {
                 runCatching {
@@ -299,7 +377,6 @@ fun LessonPlayerScreen(
         }
     }
 
-    // Periodic UI snapshot every 500ms & Dispatchers.IO persistence every 5 seconds.
     LaunchedEffect(exoPlayer, lesson?.messageId) {
         var tickCount = 0
         while (true) {
@@ -343,11 +420,41 @@ fun LessonPlayerScreen(
                     }
                 )
                 .background(Color.Black)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) {
-                    controlsVisible = !controlsVisible
+                .onSizeChanged { playerBoxWidthPx = it.width }
+                .pointerInput(uiState.isTouchLocked) {
+                    // Non-consuming release detector so 2.0x boost stops the instant the finger lifts.
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (isSpeedBoostActive && event.changes.all { !it.pressed }) {
+                                isSpeedBoostActive = false
+                            }
+                        }
+                    }
+                }
+                .pointerInput(uiState.isTouchLocked, playerBoxWidthPx) {
+                    detectTapGestures(
+                        onTap = {
+                            controlsVisible = !controlsVisible
+                        },
+                        onDoubleTap = { offset ->
+                            if (uiState.isTouchLocked) return@detectTapGestures
+                            val isLeftHalf = playerBoxWidthPx > 0 && offset.x < playerBoxWidthPx / 2f
+                            if (isLeftHalf) {
+                                exoPlayer.seekBack()
+                                seekFeedbackSide = "LEFT"
+                            } else {
+                                exoPlayer.seekForward()
+                                seekFeedbackSide = "RIGHT"
+                            }
+                            seekFeedbackSeq++
+                        },
+                        onLongPress = {
+                            if (!uiState.isTouchLocked) {
+                                isSpeedBoostActive = true
+                            }
+                        }
+                    )
                 }
         ) {
             AndroidView(
@@ -372,7 +479,101 @@ fun LessonPlayerScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Automatic fallback full-download progress overlay or unrecoverable error overlay
+            // Discreet 2.0x long-press boost indicator at top of video
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isSpeedBoostActive && !uiState.isInPipMode,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 12.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .border(0.75.dp, palette.accent.copy(alpha = 0.7f), CircleShape)
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "2.0x",
+                        style = MaterialTheme.typography.labelLarge
+                            .copy(fontWeight = FontWeight.Bold)
+                            .merge(TabularNumericStyle),
+                        color = Color.White
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.FastForward,
+                        contentDescription = null,
+                        tint = palette.accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            // Double-tap seek feedback (-10s / +10s)
+            androidx.compose.animation.AnimatedVisibility(
+                visible = seekFeedbackSide == "LEFT" && !uiState.isInPipMode,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 28.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.68f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Replay10,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "-10s",
+                        style = MaterialTheme.typography.labelLarge.merge(TabularNumericStyle),
+                        color = Color.White
+                    )
+                }
+            }
+
+            androidx.compose.animation.AnimatedVisibility(
+                visible = seekFeedbackSide == "RIGHT" && !uiState.isInPipMode,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 28.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.68f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "+10s",
+                        style = MaterialTheme.typography.labelLarge.merge(TabularNumericStyle),
+                        color = Color.White
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.Forward10,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
             if (uiState.isPreparingFallback) {
                 Column(
                     modifier = Modifier
@@ -440,7 +641,7 @@ fun LessonPlayerScreen(
 
             if (!uiState.isInPipMode) {
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = controlsVisible,
+                    visible = controlsVisible && !isSpeedBoostActive,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier.fillMaxSize()
@@ -493,6 +694,26 @@ fun LessonPlayerScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
+                                // Background Audio (Podcast mode) toggle
+                                StudioIconButton(
+                                    icon = Icons.Rounded.Headphones,
+                                    contentDescription = "Segundo Plano / Áudio",
+                                    onClick = onToggleBackgroundAudio,
+                                    size = 36.dp,
+                                    iconSize = 18.dp,
+                                    containerColor = if (uiState.isBackgroundAudioEnabled) {
+                                        palette.accent
+                                    } else {
+                                        Color.Black.copy(alpha = 0.55f)
+                                    },
+                                    borderColor = if (uiState.isBackgroundAudioEnabled) {
+                                        palette.accent
+                                    } else {
+                                        Color.White.copy(alpha = 0.2f)
+                                    },
+                                    tint = if (uiState.isBackgroundAudioEnabled) palette.onAccent else Color.White
+                                )
+                                Spacer(Modifier.width(6.dp))
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null) {
                                     StudioIconButton(
                                         icon = Icons.Rounded.PictureInPictureAlt,
@@ -527,9 +748,7 @@ fun LessonPlayerScreen(
                                     StudioIconButton(
                                         icon = Icons.Rounded.Replay10,
                                         contentDescription = "Voltar 10 segundos",
-                                        onClick = {
-                                            exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
-                                        },
+                                        onClick = { exoPlayer.seekBack() },
                                         size = 46.dp,
                                         iconSize = 24.dp,
                                         containerColor = Color.Black.copy(alpha = 0.6f),
@@ -551,13 +770,7 @@ fun LessonPlayerScreen(
                                     StudioIconButton(
                                         icon = Icons.Rounded.Forward10,
                                         contentDescription = "Avançar 10 segundos",
-                                        onClick = {
-                                            val target = exoPlayer.currentPosition + 10_000L
-                                            val clamped = if (effectiveDurationMs > 0L) {
-                                                target.coerceAtMost(effectiveDurationMs)
-                                            } else target
-                                            exoPlayer.seekTo(clamped)
-                                        },
+                                        onClick = { exoPlayer.seekForward() },
                                         size = 46.dp,
                                         iconSize = 24.dp,
                                         containerColor = Color.Black.copy(alpha = 0.6f),
@@ -715,6 +928,30 @@ fun LessonPlayerScreen(
                                     style = MaterialTheme.typography.labelLarge.merge(TabularNumericStyle),
                                     color = palette.textPrimary
                                 )
+                            }
+                        }
+
+                        if (uiState.isBackgroundAudioEnabled) {
+                            StudioCard(
+                                containerColor = palette.accent.copy(alpha = 0.12f),
+                                borderColor = palette.accent.copy(alpha = 0.4f),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Headphones,
+                                        contentDescription = null,
+                                        tint = palette.accent,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "Modo Áudio ativo: reprodução continua em segundo plano.",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = palette.textPrimary
+                                    )
+                                }
                             }
                         }
 

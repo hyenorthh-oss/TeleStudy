@@ -24,6 +24,15 @@ interface LessonDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertLessons(lessons: List<LessonEntity>)
 
+    @Query("SELECT * FROM lessons ORDER BY chatId ASC, orderIndex ASC")
+    suspend fun getAllLessonsSync(): List<LessonEntity>
+
+    @Query("SELECT * FROM lessons WHERE isCompleted = 1")
+    suspend fun getCompletedLessons(): List<LessonEntity>
+
+    @Query("SELECT fileId FROM lessons WHERE fileId != 0")
+    suspend fun getAllLessonFileIds(): List<Int>
+
     @Query("UPDATE lessons SET lastPositionMs = :lastPositionMs, isCompleted = :isCompleted WHERE messageId = :messageId")
     suspend fun updateProgress(messageId: Long, lastPositionMs: Long, isCompleted: Boolean)
 

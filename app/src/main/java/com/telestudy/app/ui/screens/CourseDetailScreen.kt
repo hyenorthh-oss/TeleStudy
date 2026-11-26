@@ -1,7 +1,16 @@
 package com.telestudy.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,25 +28,41 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -45,20 +70,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.telestudy.app.data.local.entity.CourseEntity
+import com.telestudy.app.data.telegram.OfflineStatus
 import com.telestudy.app.ui.model.CourseDetailUiState
 import com.telestudy.app.ui.model.LessonUiModel
 import com.telestudy.app.ui.model.ModuleGroupUiModel
 import com.telestudy.app.ui.theme.StudioCard
 import com.telestudy.app.ui.theme.StudioIconButton
+import com.telestudy.app.ui.theme.StudioPrimaryButton
 import com.telestudy.app.ui.theme.StudioProgressBar
 import com.telestudy.app.ui.theme.StudioSecondaryButton
 import com.telestudy.app.ui.theme.StudioSegmentedRow
@@ -67,24 +96,52 @@ import com.telestudy.app.ui.theme.TeleStudyTheme
 import com.telestudy.app.ui.theme.bounceClick
 import java.io.File
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CourseDetailScreen(
     uiState: CourseDetailUiState,
     onBack: () -> Unit,
+    onSearchQueryChanged: (String) -> Unit,
     onSelectViewMode: (String) -> Unit,
     onToggleModuleExpanded: (String, Boolean) -> Unit,
     onCreateModule: (String) -> Unit,
     onRenameModule: (String, String) -> Unit,
     onMoveLesson: (Long, String) -> Unit,
     onRequestThumbnail: (Int) -> Unit,
+    onRefreshOfflineStatus: (LessonUiModel) -> Unit,
+    onDownloadSingleLesson: (LessonUiModel) -> Unit,
+    onDownloadBatchFromLesson: (LessonUiModel, Int) -> Unit,
+    onRemoveOfflineLesson: (LessonUiModel) -> Unit,
     onPlayLesson: (Long) -> Unit
 ) {
     val palette = TeleStudyTheme.palette
     val context = LocalContext.current
 
+    var isSearchExpanded by remember { mutableStateOf(false) }
     var showCreateModuleDialog by remember { mutableStateOf(false) }
     var renamingModule by remember { mutableStateOf<String?>(null) }
     var movingLesson by remember { mutableStateOf<LessonUiModel?>(null) }
+    var offlineMenuLesson by remember { mutableStateOf<LessonUiModel?>(null) }
+
+    val filteredModules by remember(uiState.modules, uiState.searchQuery) {
+        derivedStateOf {
+            val q = uiState.searchQuery.trim()
+            if (q.isEmpty()) uiState.modules
+            else uiState.modules.filter { it.lessons.isNotEmpty() }
+        }
+    }
+
+    val filteredLinear by remember(uiState.linearLessons, uiState.searchQuery) {
+        derivedStateOf {
+            val q = uiState.searchQuery.trim()
+            if (q.isEmpty()) uiState.linearLessons
+            else uiState.linearLessons.filter { lesson ->
+                lesson.title.contains(q, ignoreCase = true) ||
+                    lesson.moduleName.contains(q, ignoreCase = true) ||
+                    lesson.notesSearchText.contains(q, ignoreCase = true)
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -163,6 +220,43 @@ fun CourseDetailScreen(
                     }
                 }
             }
+            Spacer(Modifier.width(8.dp))
+            StudioIconButton(
+                icon = if (isSearchExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
+                contentDescription = "Buscar no curso",
+                onClick = {
+                    if (isSearchExpanded) {
+                        isSearchExpanded = false
+                        onSearchQueryChanged("")
+                    } else {
+                        isSearchExpanded = true
+                    }
+                },
+                size = 38.dp,
+                iconSize = 19.dp
+            )
+        }
+
+        AnimatedVisibility(visible = isSearchExpanded) {
+            OutlinedTextField(
+                value = uiState.searchQuery,
+                onValueChange = onSearchQueryChanged,
+                placeholder = { Text("Buscar aula, módulo ou anotação...") },
+                leadingIcon = {
+                    Icon(Icons.Rounded.Search, contentDescription = null, tint = palette.textMuted)
+                },
+                trailingIcon = {
+                    if (uiState.searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchQueryChanged("") }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Limpar busca")
+                        }
+                    }
+                },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+            )
         }
 
         Row(
@@ -199,76 +293,206 @@ fun CourseDetailScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        // Single virtualized flattened LazyColumn for 60fps+ even with hundreds of lessons.
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (uiState.viewMode == CourseEntity.VIEW_MODE_MODULES) {
-                uiState.modules.forEach { group ->
-                    item(
-                        key = "hdr_${group.moduleName}",
-                        contentType = "module_header"
-                    ) {
-                        ModuleHeaderRow(
-                            group = group,
-                            onToggleExpand = {
-                                onToggleModuleExpanded(group.moduleName, group.isExpanded)
-                            },
-                            onRename = { renamingModule = group.moduleName }
-                        )
+                if (filteredModules.isEmpty() && uiState.searchQuery.isNotBlank()) {
+                    item(key = "empty_search", contentType = "empty_search") {
+                        EmptySearchCard(query = uiState.searchQuery)
                     }
+                } else {
+                    filteredModules.forEach { group ->
+                        item(
+                            key = "hdr_${group.moduleName}",
+                            contentType = "module_header"
+                        ) {
+                            ModuleHeaderRow(
+                                group = group,
+                                onToggleExpand = {
+                                    onToggleModuleExpanded(group.moduleName, group.isExpanded)
+                                },
+                                onRename = { renamingModule = group.moduleName }
+                            )
+                        }
 
-                    if (group.isExpanded) {
-                        if (group.lessons.isEmpty()) {
-                            item(
-                                key = "empty_${group.moduleName}",
-                                contentType = "empty_module"
-                            ) {
-                                StudioCard(
-                                    containerColor = palette.surfaceElevated,
-                                    contentPadding = PaddingValues(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                        if (group.isExpanded) {
+                            if (group.lessons.isEmpty()) {
+                                item(
+                                    key = "empty_${group.moduleName}",
+                                    contentType = "empty_module"
                                 ) {
-                                    Text(
-                                        text = "Nenhuma aula neste módulo ainda. Mova aulas para cá usando o botão de mover.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = palette.textMuted
+                                    StudioCard(
+                                        containerColor = palette.surfaceElevated,
+                                        contentPadding = PaddingValues(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "Nenhuma aula neste módulo ainda. Mova aulas para cá usando o botão de mover.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = palette.textMuted
+                                        )
+                                    }
+                                }
+                            } else {
+                                items(
+                                    items = group.lessons,
+                                    key = { "mod_${it.messageId}" },
+                                    contentType = { "lesson_row" }
+                                ) { lesson ->
+                                    LessonRowCard(
+                                        lesson = lesson,
+                                        showModuleLabel = false,
+                                        onRequestThumbnail = onRequestThumbnail,
+                                        onRefreshOfflineStatus = onRefreshOfflineStatus,
+                                        onClick = { onPlayLesson(lesson.messageId) },
+                                        onLongClick = { offlineMenuLesson = lesson },
+                                        onMove = { movingLesson = lesson }
                                     )
                                 }
-                            }
-                        } else {
-                            items(
-                                items = group.lessons,
-                                key = { "mod_${it.messageId}" },
-                                contentType = { "lesson_row" }
-                            ) { lesson ->
-                                LessonRowCard(
-                                    lesson = lesson,
-                                    showModuleLabel = false,
-                                    onRequestThumbnail = onRequestThumbnail,
-                                    onClick = { onPlayLesson(lesson.messageId) },
-                                    onMove = { movingLesson = lesson }
-                                )
                             }
                         }
                     }
                 }
             } else {
-                items(
-                    items = uiState.linearLessons,
-                    key = { "lin_${it.messageId}" },
-                    contentType = { "lesson_row" }
-                ) { lesson ->
-                    LessonRowCard(
-                        lesson = lesson,
-                        showModuleLabel = true,
-                        onRequestThumbnail = onRequestThumbnail,
-                        onClick = { onPlayLesson(lesson.messageId) },
-                        onMove = { movingLesson = lesson }
+                if (filteredLinear.isEmpty() && uiState.searchQuery.isNotBlank()) {
+                    item(key = "empty_search", contentType = "empty_search") {
+                        EmptySearchCard(query = uiState.searchQuery)
+                    }
+                } else {
+                    items(
+                        items = filteredLinear,
+                        key = { "lin_${it.messageId}" },
+                        contentType = { "lesson_row" }
+                    ) { lesson ->
+                        LessonRowCard(
+                            lesson = lesson,
+                            showModuleLabel = true,
+                            onRequestThumbnail = onRequestThumbnail,
+                            onRefreshOfflineStatus = onRefreshOfflineStatus,
+                            onClick = { onPlayLesson(lesson.messageId) },
+                            onLongClick = { offlineMenuLesson = lesson },
+                            onMove = { movingLesson = lesson }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    offlineMenuLesson?.let { targetLesson ->
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        var selectedBatchCount by remember { mutableIntStateOf(3) }
+        var customCountText by remember { mutableStateOf("") }
+
+        ModalBottomSheet(
+            onDismissRequest = { offlineMenuLesson = null },
+            sheetState = sheetState,
+            containerColor = palette.background
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Download Offline",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = palette.textPrimary
+                )
+                Text(
+                    text = targetLesson.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                StudioPrimaryButton(
+                    text = "Baixar apenas esta aula",
+                    icon = Icons.Rounded.Download,
+                    onClick = {
+                        onDownloadSingleLesson(targetLesson)
+                        offlineMenuLesson = null
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                StudioCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Baixar esta e as próximas aulas",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = palette.textPrimary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(3, 5, 10).forEach { count ->
+                                val active = customCountText.isBlank() && selectedBatchCount == count
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (active) palette.accent else palette.surfaceElevated)
+                                        .bounceClick {
+                                            selectedBatchCount = count
+                                            customCountText = ""
+                                        }
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "+$count",
+                                        style = MaterialTheme.typography.labelLarge.merge(TabularNumericStyle),
+                                        color = if (active) palette.onAccent else palette.textPrimary
+                                    )
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = customCountText,
+                            onValueChange = { customCountText = it.filter(Char::isDigit).take(3) },
+                            label = { Text("Quantidade personalizada (opcional)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        val resolvedCount = customCountText.toIntOrNull()?.coerceAtLeast(1) ?: selectedBatchCount
+                        StudioSecondaryButton(
+                            text = "Baixar esta e as próximas $resolvedCount aulas",
+                            icon = Icons.Rounded.DownloadForOffline,
+                            onClick = {
+                                onDownloadBatchFromLesson(targetLesson, resolvedCount)
+                                offlineMenuLesson = null
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                if (targetLesson.offlineStatus != OfflineStatus.NONE) {
+                    StudioSecondaryButton(
+                        text = if (targetLesson.offlineStatus == OfflineStatus.DOWNLOADED) {
+                            "Remover arquivo offline"
+                        } else {
+                            "Cancelar download"
+                        },
+                        icon = Icons.Rounded.DeleteOutline,
+                        tint = palette.danger,
+                        onClick = {
+                            onRemoveOfflineLesson(targetLesson)
+                            offlineMenuLesson = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
+
+                Spacer(Modifier.height(14.dp))
             }
         }
     }
@@ -306,6 +530,18 @@ fun CourseDetailScreen(
                 onMoveLesson(lesson.messageId, target)
                 movingLesson = null
             }
+        )
+    }
+}
+
+@Composable
+private fun EmptySearchCard(query: String) {
+    val palette = TeleStudyTheme.palette
+    StudioCard(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "Nenhum resultado para \"$query\".",
+            style = MaterialTheme.typography.bodyMedium,
+            color = palette.textMuted
         )
     }
 }
@@ -388,32 +624,59 @@ private fun ModuleHeaderRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LessonRowCard(
     lesson: LessonUiModel,
     showModuleLabel: Boolean,
     onRequestThumbnail: (Int) -> Unit,
+    onRefreshOfflineStatus: (LessonUiModel) -> Unit,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onMove: () -> Unit
 ) {
     val palette = TeleStudyTheme.palette
     val context = LocalContext.current
     val thumbShape = RoundedCornerShape(8.dp)
+    val cardShape = RoundedCornerShape(TeleStudyTheme.metrics.cardCornerRadius)
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.985f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        label = "lessonBounce"
+    )
 
     LaunchedEffect(lesson.messageId, lesson.thumbnailPath, lesson.thumbnailFileId) {
         if (lesson.thumbnailPath == null && lesson.thumbnailFileId != 0) {
             onRequestThumbnail(lesson.thumbnailFileId)
         }
+        onRefreshOfflineStatus(lesson)
     }
 
-    StudioCard(
-        onClick = onClick,
-        containerColor = palette.surfaceElevated,
-        contentPadding = PaddingValues(10.dp),
-        modifier = Modifier.fillMaxWidth()
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(cardShape)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            ),
+        shape = cardShape,
+        color = palette.surfaceElevated,
+        border = BorderStroke(TeleStudyTheme.metrics.hairlineBorder, palette.border)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -511,6 +774,44 @@ private fun LessonRowCard(
             }
 
             Spacer(Modifier.width(6.dp))
+
+            when (lesson.offlineStatus) {
+                OfflineStatus.QUEUED -> {
+                    Icon(
+                        imageVector = Icons.Rounded.Schedule,
+                        contentDescription = "Na fila offline",
+                        tint = palette.textMuted,
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .size(18.dp)
+                    )
+                }
+
+                OfflineStatus.DOWNLOADING -> {
+                    CircularProgressIndicator(
+                        progress = { lesson.offlineProgress },
+                        color = palette.accent,
+                        trackColor = palette.border,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .size(18.dp)
+                    )
+                }
+
+                OfflineStatus.DOWNLOADED -> {
+                    Icon(
+                        imageVector = Icons.Rounded.DownloadDone,
+                        contentDescription = "Baixada offline",
+                        tint = palette.accent,
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .size(18.dp)
+                    )
+                }
+
+                OfflineStatus.NONE -> Unit
+            }
 
             StudioIconButton(
                 icon = Icons.Rounded.DriveFileMove,

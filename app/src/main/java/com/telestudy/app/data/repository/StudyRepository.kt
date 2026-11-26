@@ -40,6 +40,9 @@ class StudyRepository(
     fun observeNotesForLesson(messageId: Long): Flow<List<LessonNoteEntity>> =
         lessonNoteDao.observeNotesForLesson(messageId)
 
+    fun observeNotesForCourse(chatId: Long): Flow<List<LessonNoteEntity>> =
+        lessonNoteDao.observeNotesForCourse(chatId)
+
     fun observeSubjects(): Flow<List<StudySubjectEntity>> = scheduleDao.observeSubjects()
 
     fun observeScheduleSlots(): Flow<List<ScheduleSlotWithSubject>> =

@@ -6,9 +6,11 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.telestudy.app.data.backup.BackupManager
 import com.telestudy.app.data.local.TeleStudyDatabase
 import com.telestudy.app.data.preferences.UserPreferencesRepository
 import com.telestudy.app.data.repository.StudyRepository
+import com.telestudy.app.data.telegram.OfflineDownloadManager
 import com.telestudy.app.data.telegram.TdLibManager
 
 class TeleStudyApplication : Application(), ImageLoaderFactory {
@@ -23,6 +25,12 @@ class TeleStudyApplication : Application(), ImageLoaderFactory {
         private set
 
     lateinit var tdLibManager: TdLibManager
+        private set
+
+    lateinit var offlineDownloadManager: OfflineDownloadManager
+        private set
+
+    lateinit var backupManager: BackupManager
         private set
 
     override fun onCreate() {
@@ -43,6 +51,8 @@ class TeleStudyApplication : Application(), ImageLoaderFactory {
             courseDao = database.courseDao(),
             lessonDao = database.lessonDao()
         )
+        offlineDownloadManager = OfflineDownloadManager(tdLibManager)
+        backupManager = BackupManager(this, database)
         tdLibManager.startIfNeeded()
     }
 

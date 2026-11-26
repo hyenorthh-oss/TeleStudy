@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import com.telestudy.app.data.preferences.BaseTheme
 import com.telestudy.app.data.preferences.UserPreferences
 import com.telestudy.app.data.telegram.ImportProgressState
+import com.telestudy.app.data.telegram.OfflineStatus
 import com.telestudy.app.data.telegram.TdAuthState
 import com.telestudy.app.data.telegram.TelegramChatSummary
 import kotlinx.collections.immutable.ImmutableList
@@ -53,7 +54,10 @@ data class LessonUiModel(
     val fileSize: Long,
     val lastPositionMs: Long,
     val resumeLabel: String?,
-    val isCompleted: Boolean
+    val isCompleted: Boolean,
+    val offlineStatus: OfflineStatus = OfflineStatus.NONE,
+    val offlineProgress: Float = 0f,
+    val notesSearchText: String = ""
 )
 
 @Immutable
@@ -72,7 +76,8 @@ data class CourseDetailUiState(
     val viewMode: String = "MODULES",
     val modules: ImmutableList<ModuleGroupUiModel> = persistentListOf(),
     val linearLessons: ImmutableList<LessonUiModel> = persistentListOf(),
-    val customEmptyModules: ImmutableList<String> = persistentListOf()
+    val customEmptyModules: ImmutableList<String> = persistentListOf(),
+    val searchQuery: String = ""
 )
 
 @Immutable
@@ -171,6 +176,7 @@ data class PlayerUiState(
     val currentPositionMs: Long = 0L,
     val durationMs: Long = 0L,
     val isPlaying: Boolean = false,
+    val isBackgroundAudioEnabled: Boolean = false,
     val fallbackLocalPath: String? = null,
     val isPreparingFallback: Boolean = false,
     val fallbackProgress: Float = 0f,
@@ -185,5 +191,7 @@ data class AppearanceUiState(
     val authState: TdAuthState = TdAuthState.Uninitialized,
     val authError: String? = null,
     val cacheSizeText: String = "0 MB",
-    val isClearingCache: Boolean = false
+    val isClearingCache: Boolean = false,
+    val isBusyBackup: Boolean = false,
+    val statusBannerMessage: String? = null
 )

@@ -41,6 +41,7 @@ class LessonPlayerViewModel(
         val currentPositionMs: Long = 0L,
         val durationMs: Long = 0L,
         val isPlaying: Boolean = false,
+        val isBackgroundAudioEnabled: Boolean = false,
         val fallbackLocalPath: String? = null,
         val isPreparingFallback: Boolean = false,
         val fallbackProgress: Float = 0f,
@@ -86,6 +87,7 @@ class LessonPlayerViewModel(
             currentPositionMs = state.currentPositionMs,
             durationMs = state.durationMs,
             isPlaying = state.isPlaying,
+            isBackgroundAudioEnabled = state.isBackgroundAudioEnabled,
             fallbackLocalPath = state.fallbackLocalPath,
             isPreparingFallback = state.isPreparingFallback,
             fallbackProgress = state.fallbackProgress,
@@ -233,6 +235,10 @@ class LessonPlayerViewModel(
 
     fun toggleTouchLock() {
         runtime.update { it.copy(isTouchLocked = !it.isTouchLocked) }
+    }
+
+    fun toggleBackgroundAudio() {
+        runtime.update { it.copy(isBackgroundAudioEnabled = !it.isBackgroundAudioEnabled) }
     }
 
     fun setPipMode(inPip: Boolean) {

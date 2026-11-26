@@ -25,6 +25,18 @@ interface ScheduleDao {
     @Query("SELECT * FROM study_subjects ORDER BY name ASC")
     fun observeSubjects(): Flow<List<StudySubjectEntity>>
 
+    @Query("SELECT * FROM study_subjects ORDER BY id ASC")
+    suspend fun getAllSubjectsSync(): List<StudySubjectEntity>
+
+    @Query("SELECT * FROM schedule_slots ORDER BY id ASC")
+    suspend fun getAllSlotsSync(): List<ScheduleSlotEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSubjects(subjects: List<StudySubjectEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSlots(slots: List<ScheduleSlotEntity>)
+
     @Transaction
     @Query("SELECT * FROM schedule_slots ORDER BY dayOfWeek ASC, orderIndex ASC")
     fun observeSlotsWithSubjects(): Flow<List<ScheduleSlotWithSubject>>

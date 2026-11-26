@@ -98,7 +98,7 @@ class TdLibManager(
     private val preferencesRepository: UserPreferencesRepository,
     private val courseDao: CourseDao,
     private val lessonDao: LessonDao
-) : TdLibStreamBridge {
+) : TdLibStreamBridge, OfflineDownloadGateway {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val tdRootDir: File by lazy { File(context.filesDir, "tdlib") }
@@ -121,6 +121,7 @@ class TdLibManager(
     private val fileCache = ConcurrentHashMap<Int, TdApi.File>()
     private val _fileUpdates = MutableSharedFlow<TdApi.File>(extraBufferCapacity = 256)
     val fileUpdates: SharedFlow<TdApi.File> = _fileUpdates.asSharedFlow()
+    override val fileUpdatesFlow: Flow<TdApi.File> get() = fileUpdates
 
     private val lastDownloadOffsetRequest = ConcurrentHashMap<Int, Pair<Long, Long>>()
     private val requestedThumbIds = ConcurrentHashMap.newKeySet<Int>()
@@ -506,7 +507,7 @@ class TdLibManager(
         sendIgnoreResult(TdApi.DownloadFile(fileId, 32, safeOffset, 0L, false))
     }
 
-    suspend fun resolveFreshLessonFile(
+    override suspend fun resolveFreshLessonFile(
         chatId: Long,
         messageId: Long,
         fallbackFileId: Int
@@ -597,7 +598,7 @@ class TdLibManager(
         }
     }
 
-    suspend fun getFileInfo(fileId: Int): TdApi.File? {
+    override suspend fun getFileInfo(fileId: Int): TdApi.File? {
         fileCache[fileId]?.let { return it }
         val result = sendSuspend(TdApi.GetFile(fileId))
         return if (result is TdApi.File) {
@@ -606,6 +607,32 @@ class TdLibManager(
         } else {
             null
         }
+    }
+
+    override suspend fun startPriorityDownload(fileId: Int, priority: Int): TdApi.File? {
+        val result = sendSuspend(TdApi.DownloadFile(fileId, priority, 0L, 0L, false))
+        return if (result is TdApi.File) {
+            fileCache[result.id] = result
+            result
+        } else {
+            null
+        }
+    }
+
+    override suspend fun deleteFile(fileId: Int) {
+        if (fileId == 0) return
+        val existing = getFileInfo(fileId)
+        val localPath = existing?.local?.path
+        sendSuspend(TdApi.DeleteFile(fileId))
+        fileCache.remove(fileId)
+        if (!localPath.isNullOrBlank()) {
+            runCatching { File(localPath).delete() }
+        }
+    }
+
+    override suspend fun cancelDownload(fileId: Int) {
+        if (fileId == 0) return
+        sendSuspend(TdApi.CancelDownloadFile(fileId, false))
     }
 
     fun getCachedFile(fileId: Int): TdApi.File? = fileCache[fileId]
@@ -617,14 +644,33 @@ class TdLibManager(
         directorySize(videosDir) + directorySize(tempDir) + directorySize(documentsDir)
     }
 
-    suspend fun clearTdLibMediaCache(): Long = withContext(Dispatchers.IO) {
-        val cleared = calculateCacheSizeBytes()
-        listOf("videos", "temp", "documents").forEach { folder ->
-            File(tdFilesDir, folder).deleteRecursively()
+    suspend fun clearCompletedLessonsCache(completedFileIds: List<Int>): Int =
+        withContext(Dispatchers.IO) {
+            var deletedCount = 0
+            for (fileId in completedFileIds) {
+                if (fileId != 0) {
+                    deleteFile(fileId)
+                    deletedCount++
+                }
+            }
+            deletedCount
         }
-        requestedThumbIds.clear()
-        cleared
-    }
+
+    suspend fun clearTdLibMediaCache(knownFileIds: List<Int> = emptyList()): Long =
+        withContext(Dispatchers.IO) {
+            val cleared = calculateCacheSizeBytes()
+            for (fileId in knownFileIds) {
+                if (fileId != 0) {
+                    sendSuspend(TdApi.DeleteFile(fileId))
+                    fileCache.remove(fileId)
+                }
+            }
+            listOf("videos", "temp", "documents").forEach { folder ->
+                File(tdFilesDir, folder).deleteRecursively()
+            }
+            requestedThumbIds.clear()
+            cleared
+        }
 
     suspend fun logout() {
         withContext(Dispatchers.IO) {

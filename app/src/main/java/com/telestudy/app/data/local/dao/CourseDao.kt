@@ -76,6 +76,12 @@ interface CourseDao {
         touchTimestamp: Long
     )
 
+    @Query("SELECT * FROM courses ORDER BY lastAccessedAt DESC, customTitle ASC")
+    suspend fun getAllCoursesSync(): List<CourseEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCourses(courses: List<CourseEntity>)
+
     @Query("DELETE FROM courses WHERE chatId = :chatId")
     suspend fun deleteCourse(chatId: Long)
 }

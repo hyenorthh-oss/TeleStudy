@@ -13,6 +13,12 @@ interface StudyLogDao {
     @Query("SELECT * FROM study_logs ORDER BY dateEpochDay ASC")
     fun observeAllLogs(): Flow<List<StudyLogEntity>>
 
+    @Query("SELECT * FROM study_logs ORDER BY dateEpochDay ASC")
+    suspend fun getAllLogsSync(): List<StudyLogEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLogs(logs: List<StudyLogEntity>)
+
     @Query("SELECT * FROM study_logs WHERE dateEpochDay = :epochDay LIMIT 1")
     suspend fun getLog(epochDay: Long): StudyLogEntity?
 

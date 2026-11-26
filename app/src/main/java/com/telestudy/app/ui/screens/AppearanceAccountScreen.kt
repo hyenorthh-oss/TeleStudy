@@ -1,5 +1,8 @@
 package com.telestudy.app.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -22,13 +25,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Logout
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,11 +55,13 @@ import com.telestudy.app.data.telegram.TdAuthState
 import com.telestudy.app.ui.model.AppearanceUiState
 import com.telestudy.app.ui.theme.StudioCard
 import com.telestudy.app.ui.theme.StudioIconButton
+import com.telestudy.app.ui.theme.StudioPrimaryButton
 import com.telestudy.app.ui.theme.StudioSecondaryButton
 import com.telestudy.app.ui.theme.TabularNumericStyle
 import com.telestudy.app.ui.theme.TeleStudyTheme
 import com.telestudy.app.ui.theme.bounceClick
 import com.telestudy.app.ui.theme.toStudioPalette
+import java.time.LocalDate
 import kotlin.math.roundToInt
 
 @Composable
@@ -60,7 +71,11 @@ fun AppearanceAccountScreen(
     onSelectBaseTheme: (BaseTheme) -> Unit,
     onSetAccentColor: (Long) -> Unit,
     onSetCardCornerRadius: (Float) -> Unit,
-    onClearCache: () -> Unit,
+    onClearCompletedCache: () -> Unit,
+    onClearAllCache: () -> Unit,
+    onExportBackup: (Uri) -> Unit,
+    onImportBackup: (Uri) -> Unit,
+    onDismissBanner: () -> Unit,
     onLogoutTelegram: () -> Unit,
     onSubmitApiParameters: (Int, String) -> Unit,
     onSubmitPhone: (String) -> Unit,
@@ -76,6 +91,20 @@ fun AppearanceAccountScreen(
 
     var hexInput by remember(uiState.preferences.accentColorHex) {
         mutableStateOf(String.format("%06X", argb and 0xFFFFFF))
+    }
+    var confirmClearCompleted by remember { mutableStateOf(false) }
+    var confirmClearAll by remember { mutableStateOf(false) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) onExportBackup(uri)
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) onImportBackup(uri)
     }
 
     Column(
@@ -103,6 +132,31 @@ fun AppearanceAccountScreen(
                 style = MaterialTheme.typography.headlineMedium,
                 color = palette.textPrimary
             )
+        }
+
+        uiState.statusBannerMessage?.let { banner ->
+            StudioCard(
+                containerColor = palette.accent.copy(alpha = 0.14f),
+                borderColor = palette.accent,
+                contentPadding = PaddingValues(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = banner,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StudioIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Fechar aviso",
+                        onClick = onDismissBanner,
+                        size = 28.dp,
+                        iconSize = 15.dp
+                    )
+                }
+            }
         }
 
         // Base Themes
@@ -262,32 +316,91 @@ fun AppearanceAccountScreen(
             )
         }
 
-        // TDLib Cache & Account
+        // Smart Storage & Video Cache Management
         StudioCard(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(14.dp)
         ) {
             Text(
-                text = "Armazenamento e Conta Telegram",
+                text = "Armazenamento & Cache de Vídeos",
                 style = MaterialTheme.typography.titleMedium,
                 color = palette.textPrimary
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
-                text = "Cache de mídia da TDLib: ${uiState.cacheSizeText}",
+                text = "Espaço ocupado: ${uiState.cacheSizeText}",
                 style = MaterialTheme.typography.bodyMedium.merge(TabularNumericStyle),
                 color = palette.textMuted
             )
             Spacer(Modifier.height(10.dp))
 
             StudioSecondaryButton(
-                text = if (uiState.isClearingCache) "Limpando..." else "Limpar Cache da TDLib",
-                icon = Icons.Rounded.CleaningServices,
+                text = if (uiState.isClearingCache) "Limpando..." else "Limpar aulas já concluídas",
+                icon = Icons.Rounded.DeleteSweep,
                 enabled = !uiState.isClearingCache,
-                onClick = onClearCache,
+                onClick = { confirmClearCompleted = true },
                 modifier = Modifier.fillMaxWidth()
             )
+            Spacer(Modifier.height(8.dp))
+            StudioSecondaryButton(
+                text = if (uiState.isClearingCache) "Limpando..." else "Limpar todo o cache de mídia",
+                icon = Icons.Rounded.CleaningServices,
+                tint = palette.danger,
+                enabled = !uiState.isClearingCache,
+                onClick = { confirmClearAll = true },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
+        // Local Progress Backup (.json)
+        StudioCard(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(14.dp)
+        ) {
+            Text(
+                text = "Backup Local do Progresso",
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.textPrimary
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Exporte ou restaure cursos, progresso das aulas, módulos, cronograma, histórico e anotações em um arquivo .json.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textMuted
+            )
+            Spacer(Modifier.height(10.dp))
+            StudioPrimaryButton(
+                text = if (uiState.isBusyBackup) "Processando..." else "Exportar Backup (.json)",
+                icon = Icons.Rounded.FileUpload,
+                enabled = !uiState.isBusyBackup,
+                onClick = {
+                    val fileName = "TeleStudy_Backup_${LocalDate.now()}.json"
+                    exportLauncher.launch(fileName)
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            StudioSecondaryButton(
+                text = if (uiState.isBusyBackup) "Processando..." else "Restaurar Backup (.json)",
+                icon = Icons.Rounded.FileDownload,
+                enabled = !uiState.isBusyBackup,
+                onClick = {
+                    importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        // Telegram Account
+        StudioCard(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(14.dp)
+        ) {
+            Text(
+                text = "Conta Telegram",
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.textPrimary
+            )
             Spacer(Modifier.height(10.dp))
 
             if (uiState.authState == TdAuthState.Ready) {
@@ -309,6 +422,60 @@ fun AppearanceAccountScreen(
                 )
             }
         }
+    }
+
+    if (confirmClearCompleted) {
+        AlertDialog(
+            onDismissRequest = { confirmClearCompleted = false },
+            containerColor = palette.surfaceCard,
+            title = { Text("Limpar aulas concluídas?", color = palette.textPrimary) },
+            text = {
+                Text(
+                    "Os arquivos de vídeo das aulas já marcadas como concluídas serão removidos do cache local. Seu progresso, anotações e histórico serão mantidos.",
+                    color = palette.textMuted
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClearCompleted = false
+                    onClearCompletedCache()
+                }) {
+                    Text("Limpar", color = palette.accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearCompleted = false }) {
+                    Text("Cancelar", color = palette.textMuted)
+                }
+            }
+        )
+    }
+
+    if (confirmClearAll) {
+        AlertDialog(
+            onDismissRequest = { confirmClearAll = false },
+            containerColor = palette.surfaceCard,
+            title = { Text("Limpar todo o cache de mídia?", color = palette.textPrimary) },
+            text = {
+                Text(
+                    "Todos os vídeos baixados ou em cache serão removidos do dispositivo. O login do Telegram e todo o seu progresso permanecem intactos.",
+                    color = palette.textMuted
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClearAll = false
+                    onClearAllCache()
+                }) {
+                    Text("Limpar tudo", color = palette.danger)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearAll = false }) {
+                    Text("Cancelar", color = palette.textMuted)
+                }
+            }
+        )
     }
 }
 
