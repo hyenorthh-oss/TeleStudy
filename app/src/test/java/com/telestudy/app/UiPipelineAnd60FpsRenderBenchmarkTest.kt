@@ -35,11 +35,16 @@ import com.telestudy.app.ui.theme.TeleStudyTheme
 import com.telestudy.app.ui.util.TimeFormatters
 import com.telestudy.app.ui.viewmodel.CourseDetailViewModel
 import com.telestudy.app.ui.viewmodel.LessonPlayerViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.drinkless.tdlib.TdApi
 import org.junit.After
@@ -132,77 +137,85 @@ class UiPipelineAnd60FpsRenderBenchmarkTest {
         assertTrue("TimeFormatters 300k calls took too long: ${elapsedMs}ms", elapsedMs < 1_000L)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun courseDetailViewModel2000LessonsSearchAndToggleStress() = runBlocking {
-        val chatId = 888L
-        db.courseDao().upsertCourse(
-            CourseEntity(
-                chatId = chatId,
-                originalTelegramTitle = "Mega Curso 2K",
-                customTitle = "Mega Curso 2K",
-                totalLessons = 2000,
-                totalDurationSeconds = 2000 * 300L
-            )
-        )
-        val lessons = (1..2000).map { i ->
-            val modIdx = ((i - 1) / 50) + 1
-            LessonEntity(
-                messageId = i.toLong(),
-                chatId = chatId,
-                moduleName = "Módulo ${modIdx.toString().padStart(2, '0')}",
-                orderIndex = i - 1,
-                title = "Aula $i - Tópico ${i % 20}",
-                caption = "",
-                durationSeconds = 300L,
-                fileId = i,
-                fileSize = 10_000_000L,
-                lastPositionMs = if (i == 25) 60_000L else 0L
-            )
-        }
-        db.lessonDao().upsertLessons(lessons)
-        val notes = (1..200).map { n ->
-            LessonNoteEntity(
-                lessonMessageId = (n * 10).toLong(),
-                timestampMs = 30_000L,
-                content = "ChaveEspecial_${n}_FIM",
-                createdAt = n.toLong()
-            )
-        }
-        db.lessonNoteDao().insertNotes(notes)
+    fun courseDetailViewModel2000LessonsSearchAndToggleStress() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            runBlocking {
+                val chatId = 888L
+                db.courseDao().upsertCourse(
+                    CourseEntity(
+                        chatId = chatId,
+                        originalTelegramTitle = "Mega Curso 2K",
+                        customTitle = "Mega Curso 2K",
+                        totalLessons = 2000,
+                        totalDurationSeconds = 2000 * 300L
+                    )
+                )
+                val lessons = (1..2000).map { i ->
+                    val modIdx = ((i - 1) / 50) + 1
+                    LessonEntity(
+                        messageId = i.toLong(),
+                        chatId = chatId,
+                        moduleName = "Módulo ${modIdx.toString().padStart(2, '0')}",
+                        orderIndex = i - 1,
+                        title = "Aula $i - Tópico ${i % 20}",
+                        caption = "",
+                        durationSeconds = 300L,
+                        fileId = i,
+                        fileSize = 10_000_000L,
+                        lastPositionMs = if (i == 25) 60_000L else 0L
+                    )
+                }
+                db.lessonDao().upsertLessons(lessons)
+                val notes = (1..200).map { n ->
+                    LessonNoteEntity(
+                        lessonMessageId = (n * 10).toLong(),
+                        timestampMs = 30_000L,
+                        content = "ChaveEspecial_${n}_FIM",
+                        createdAt = n.toLong()
+                    )
+                }
+                db.lessonNoteDao().insertNotes(notes)
 
-        val vm = CourseDetailViewModel(chatId = chatId, repository = repository)
-        val initial = withTimeout(5_000L) { vm.uiState.first { it.linearLessons.size == 2000 } }
-        assertEquals(40, initial.modules.size)
-        assertTrue(initial.modules.first().isExpanded)
+                val vm = CourseDetailViewModel(chatId = chatId, repository = repository)
+                val initial = withTimeout(5_000L) { vm.uiState.first { it.linearLessons.size == 2000 } }
+                assertEquals(40, initial.modules.size)
+                assertTrue(initial.modules.first().isExpanded)
 
-        val startMs = System.currentTimeMillis()
-        // Rapid search & clear queries
-        repeat(20) { step ->
-            val q = "ChaveEspecial_${step + 1}_FIM"
-            vm.setSearchQuery(q)
-            val match = withTimeout(5_000L) {
-                vm.uiState.first { it.linearLessons.size == 1 && it.searchQuery == q }
+                val startMs = System.currentTimeMillis()
+                // Rapid search & clear queries
+                repeat(20) { step ->
+                    val q = "ChaveEspecial_${step + 1}_FIM"
+                    vm.setSearchQuery(q)
+                    val match = withTimeout(5_000L) {
+                        vm.uiState.first { it.linearLessons.size == 1 && it.searchQuery == q }
+                    }
+                    assertEquals(((step + 1) * 10).toLong(), match.linearLessons.first().messageId)
+                }
+                vm.setSearchQuery("")
+                withTimeout(5_000L) { vm.uiState.first { it.linearLessons.size == 2000 && it.searchQuery.isEmpty() } }
+
+                // Rapid module expand/collapse toggles
+                repeat(20) { idx ->
+                    val modName = "Módulo ${(idx + 2).toString().padStart(2, '0')}"
+                    vm.toggleModuleExpanded(modName, false)
+                }
+                val toggledState = withTimeout(5_000L) {
+                    vm.uiState.first { state ->
+                        state.modules.count { it.isExpanded } >= 21
+                    }
+                }
+                assertTrue(toggledState.modules.count { it.isExpanded } >= 21)
+
+                val elapsedMs = System.currentTimeMillis() - startMs
+                println("BENCHMARK CourseDetailViewModel 2,000 lessons + 20 searches + 20 toggles: ${elapsedMs}ms")
+                assertTrue("CourseDetailViewModel stress took too long: ${elapsedMs}ms", elapsedMs < 4_000L)
             }
-            assertEquals(((step + 1) * 10).toLong(), match.linearLessons.first().messageId)
+        } finally {
+            Dispatchers.resetMain()
         }
-        vm.setSearchQuery("")
-        withTimeout(5_000L) { vm.uiState.first { it.linearLessons.size == 2000 && it.searchQuery.isEmpty() } }
-
-        // Rapid module expand/collapse toggles
-        repeat(20) { idx ->
-            val modName = "Módulo ${(idx + 2).toString().padStart(2, '0')}"
-            vm.toggleModuleExpanded(modName, false)
-        }
-        val toggledState = withTimeout(5_000L) {
-            vm.uiState.first { state ->
-                state.modules.count { it.isExpanded } >= 21
-            }
-        }
-        assertTrue(toggledState.modules.count { it.isExpanded } >= 21)
-
-        val elapsedMs = System.currentTimeMillis() - startMs
-        println("BENCHMARK CourseDetailViewModel 2,000 lessons + 20 searches + 20 toggles: ${elapsedMs}ms")
-        assertTrue("CourseDetailViewModel stress took too long: ${elapsedMs}ms", elapsedMs < 4_000L)
     }
 
     @Test
@@ -269,29 +282,37 @@ class UiPipelineAnd60FpsRenderBenchmarkTest {
         assertEquals(OfflineStatus.DOWNLOADED, settled[150L]?.status)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun lessonPlayerViewModelClockIsolationKeepsUiStateQuietDuringTicks() = runBlocking {
-        val chatId = 555L
-        db.courseDao().upsertCourse(
-            CourseEntity(chatId = chatId, originalTelegramTitle = "Player Isolation", customTitle = "Player Isolation")
-        )
-        db.lessonDao().upsertLessons(
-            listOf(
-                LessonEntity(1L, chatId, "M1", 0, "Aula 1", "", 600L, fileId = 1, fileSize = 100L),
-                LessonEntity(2L, chatId, "M1", 1, "Aula 2", "", 600L, fileId = 2, fileSize = 100L)
-            )
-        )
+    fun lessonPlayerViewModelClockIsolationKeepsUiStateQuietDuringTicks() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            runBlocking {
+                val chatId = 555L
+                db.courseDao().upsertCourse(
+                    CourseEntity(chatId = chatId, originalTelegramTitle = "Player Isolation", customTitle = "Player Isolation")
+                )
+                db.lessonDao().upsertLessons(
+                    listOf(
+                        LessonEntity(1L, chatId, "M1", 0, "Aula 1", "", 600L, fileId = 1, fileSize = 100L),
+                        LessonEntity(2L, chatId, "M1", 1, "Aula 2", "", 600L, fileId = 2, fileSize = 100L)
+                    )
+                )
 
-        val vm = LessonPlayerViewModel(chatId = chatId, lessonMessageId = 1L, repository = repository)
-        withTimeout(5_000L) { vm.uiState.first { it.lesson != null && it.nextLessonMessageId == 2L } }
+                val vm = LessonPlayerViewModel(chatId = chatId, lessonMessageId = 1L, repository = repository)
+                withTimeout(5_000L) { vm.uiState.first { it.lesson != null && it.nextLessonMessageId == 2L } }
 
-        val uiStateBeforeTicks = vm.uiState.value
-        repeat(60) { tick ->
-            vm.onPlaybackSnapshot(positionMs = (tick + 1) * 500L, durationMs = 600_000L, isPlaying = false)
+                val uiStateBeforeTicks = vm.uiState.value
+                repeat(60) { tick ->
+                    vm.onPlaybackSnapshot(positionMs = (tick + 1) * 500L, durationMs = 600_000L, isPlaying = false)
+                }
+                // uiState reference must remain unchanged across pure position ticks (zero full-screen recomposition)
+                assertTrue(vm.uiState.value === uiStateBeforeTicks)
+                assertEquals(30_000L, vm.clockState.value.currentPositionMs)
+            }
+        } finally {
+            Dispatchers.resetMain()
         }
-        // uiState reference must remain unchanged across pure position ticks (zero full-screen recomposition)
-        assertTrue(vm.uiState.value === uiStateBeforeTicks)
-        assertEquals(30_000L, vm.clockState.value.currentPositionMs)
     }
 
     @Test

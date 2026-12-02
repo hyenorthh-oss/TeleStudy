@@ -66,7 +66,7 @@ android {
             all {
                 it.maxHeapSize = "2048m"
                 it.testLogging {
-                    events("passed", "skipped", "failed")
+                    events("started", "passed", "skipped", "failed")
                     exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
                     showStandardStreams = true
                 }

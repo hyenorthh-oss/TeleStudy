@@ -27,10 +27,15 @@ import com.telestudy.app.data.preferences.UserPreferences
 import com.telestudy.app.ui.viewmodel.LessonPlayerViewModel
 import com.telestudy.app.ui.viewmodel.PlaybackClockState
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.drinkless.tdlib.TdApi
 import org.junit.After
@@ -543,73 +548,79 @@ class TeleStudyPerformanceBenchmarkTest {
     // =========================================================================
     // BENCHMARK 6: LessonPlayerViewModel Concurrency & Leak Stress (200 ops + onCleared)
     // =========================================================================
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun benchmark6_lessonPlayerViewModel200ConcurrentOpsAndOnClearedConsistency() = runBlocking {
-        val chatId = 6000L
-        val msgId = 6001L
-        db.courseDao().upsertCourse(
-            CourseEntity(chatId = chatId, originalTelegramTitle = "Concurrency", customTitle = "Concurrency")
-        )
-        db.lessonDao().upsertLessons(
-            listOf(
-                LessonEntity(msgId, chatId, "M1", 0, "Aula Concorrência", "", 600L, fileId = 61, fileSize = 1000L)
-            )
-        )
-
+    fun benchmark6_lessonPlayerViewModel200ConcurrentOpsAndOnClearedConsistency() {
+        val mainDispatcher = UnconfinedTestDispatcher()
+        Dispatchers.setMain(mainDispatcher)
         val uncaught = ArrayList<Throwable>()
         val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { _, e -> synchronized(uncaught) { uncaught.add(e) } }
 
         try {
-            val vm = LessonPlayerViewModel(chatId = chatId, lessonMessageId = msgId, repository = repository)
-            vm.uiState.first { it.lesson != null }
-
-            val startNs = System.nanoTime()
-            for (i in 1..200) {
-                val pos = i * 2_800L // reaches 560_000ms (> 90% of 600_000ms)
-                vm.onPlaybackSnapshot(positionMs = pos, durationMs = 600_000L, isPlaying = i % 2 == 0)
-                vm.persistProgress(positionMs = pos, durationMs = 600_000L)
-                vm.setPlaybackSpeed(if (i % 2 == 0) 1.5f else 1.25f)
-                if (i % 10 == 0) {
-                    vm.addNote(timestampMs = pos, content = "Nota stress #$i")
-                }
-            }
-            // Flush viewModelScope IO ops before clearing, then exercise GlobalScope onCleared()
-            withTimeout(5_000L) {
-                while (db.lessonNoteDao().getAllNotesSync().size < 20 ||
-                    db.lessonDao().getLesson(msgId)?.isCompleted != true
-                ) {
-                    delay(15L)
-                }
-            }
-            vm.onCleared()
-            withTimeout(5_000L) {
-                while ((db.lessonDao().getLesson(msgId)?.lastPositionMs ?: 0L) < 500_000L) {
-                    delay(15L)
-                }
-            }
-
-            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
-            val savedLesson = db.lessonDao().getLesson(msgId)!!
-            val savedNotes = db.lessonNoteDao().getAllNotesSync()
-
-            assertTrue("Uncaught exceptions detected: $uncaught", uncaught.isEmpty())
-            assertTrue("Expected final position > 500_000ms, got ${savedLesson.lastPositionMs}", savedLesson.lastPositionMs >= 500_000L)
-            assertTrue("Expected lesson marked completed at >90%", savedLesson.isCompleted)
-            assertEquals(20, savedNotes.size)
-
-            println(
-                String.format(
-                    Locale.US,
-                    "BENCHMARK 6 [ViewModel 200 Ops + onCleared]: elapsed=%.2fms | finalPos=%dms | completed=%s | notes=%d",
-                    elapsedMs,
-                    savedLesson.lastPositionMs,
-                    savedLesson.isCompleted,
-                    savedNotes.size
+            runBlocking {
+                val chatId = 6000L
+                val msgId = 6001L
+                db.courseDao().upsertCourse(
+                    CourseEntity(chatId = chatId, originalTelegramTitle = "Concurrency", customTitle = "Concurrency")
                 )
-            )
+                db.lessonDao().upsertLessons(
+                    listOf(
+                        LessonEntity(msgId, chatId, "M1", 0, "Aula Concorrência", "", 600L, fileId = 61, fileSize = 1000L)
+                    )
+                )
+
+                val vm = LessonPlayerViewModel(chatId = chatId, lessonMessageId = msgId, repository = repository)
+                withTimeout(5_000L) { vm.uiState.first { it.lesson != null } }
+
+                val startNs = System.nanoTime()
+                for (i in 1..200) {
+                    val pos = i * 2_800L // reaches 560_000ms (> 90% of 600_000ms)
+                    vm.onPlaybackSnapshot(positionMs = pos, durationMs = 600_000L, isPlaying = i % 2 == 0)
+                    vm.persistProgress(positionMs = pos, durationMs = 600_000L)
+                    vm.setPlaybackSpeed(if (i % 2 == 0) 1.5f else 1.25f)
+                    if (i % 10 == 0) {
+                        vm.addNote(timestampMs = pos, content = "Nota stress #$i")
+                    }
+                }
+                // Flush viewModelScope IO ops before clearing, then exercise GlobalScope onCleared()
+                withTimeout(5_000L) {
+                    while (db.lessonNoteDao().getAllNotesSync().size < 20 ||
+                        db.lessonDao().getLesson(msgId)?.isCompleted != true
+                    ) {
+                        delay(15L)
+                    }
+                }
+                vm.onCleared()
+                withTimeout(5_000L) {
+                    while ((db.lessonDao().getLesson(msgId)?.lastPositionMs ?: 0L) < 500_000L) {
+                        delay(15L)
+                    }
+                }
+
+                val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
+                val savedLesson = db.lessonDao().getLesson(msgId)!!
+                val savedNotes = db.lessonNoteDao().getAllNotesSync()
+
+                assertTrue("Uncaught exceptions detected: $uncaught", uncaught.isEmpty())
+                assertTrue("Expected final position > 500_000ms, got ${savedLesson.lastPositionMs}", savedLesson.lastPositionMs >= 500_000L)
+                assertTrue("Expected lesson marked completed at >90%", savedLesson.isCompleted)
+                assertEquals(20, savedNotes.size)
+
+                println(
+                    String.format(
+                        Locale.US,
+                        "BENCHMARK 6 [ViewModel 200 Ops + onCleared]: elapsed=%.2fms | finalPos=%dms | completed=%s | notes=%d",
+                        elapsedMs,
+                        savedLesson.lastPositionMs,
+                        savedLesson.isCompleted,
+                        savedNotes.size
+                    )
+                )
+            }
         } finally {
             Thread.setDefaultUncaughtExceptionHandler(prevHandler)
+            Dispatchers.resetMain()
         }
     }
 
