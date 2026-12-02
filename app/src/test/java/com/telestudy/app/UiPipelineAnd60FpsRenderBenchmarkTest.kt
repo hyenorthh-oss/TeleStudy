@@ -391,7 +391,8 @@ class UiPipelineAnd60FpsRenderBenchmarkTest {
         }
         composeRule.onNodeWithText("Linear").performClick()
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodesWithText("Aula 1 - Render Stress").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Criar Módulo").fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithText("Aula 1 - Render Stress").fetchSemanticsNodes().isNotEmpty()
         }
 
         // Scroll to deep index 120 & back to top

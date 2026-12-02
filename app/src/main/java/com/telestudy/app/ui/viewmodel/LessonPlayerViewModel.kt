@@ -69,12 +69,18 @@ class LessonPlayerViewModel(
     @Volatile
     private var prefetchedNextLessonId: Long? = null
 
-    val uiState: StateFlow<PlayerUiState> = combine(
+    private data class BaseLessonSnapshot(
+        val lesson: com.telestudy.app.ui.model.LessonUiModel? = null,
+        val nextLessonMessageId: Long? = null,
+        val notes: kotlinx.collections.immutable.ImmutableList<LessonNoteUiModel> =
+            kotlinx.collections.immutable.persistentListOf()
+    )
+
+    private val baseLessonDataFlow = combine(
         repository.observeLesson(lessonMessageId),
         repository.observeLessonsForCourse(chatId),
-        repository.observeNotesForLesson(lessonMessageId),
-        runtime
-    ) { currentLesson, courseLessons, notes, state ->
+        repository.observeNotesForLesson(lessonMessageId)
+    ) { currentLesson, courseLessons, notes ->
         val currentIdx = courseLessons.indexOfFirst { it.messageId == lessonMessageId }
         val nextLesson = if (currentIdx >= 0 && currentIdx + 1 < courseLessons.size) {
             courseLessons[currentIdx + 1]
@@ -95,11 +101,22 @@ class LessonPlayerViewModel(
             )
         }.toImmutableList()
 
-        val clockSnap = _clockState.value
-        PlayerUiState(
+        BaseLessonSnapshot(
             lesson = currentLesson?.toUiModel(),
             nextLessonMessageId = nextId,
-            notes = noteModels,
+            notes = noteModels
+        )
+    }.flowOn(Dispatchers.Default)
+
+    val uiState: StateFlow<PlayerUiState> = combine(
+        baseLessonDataFlow,
+        runtime
+    ) { base, state ->
+        val clockSnap = _clockState.value
+        PlayerUiState(
+            lesson = base.lesson,
+            nextLessonMessageId = base.nextLessonMessageId,
+            notes = base.notes,
             playbackSpeed = state.playbackSpeed,
             isFullscreen = state.isFullscreen,
             isTouchLocked = state.isTouchLocked,
@@ -116,7 +133,6 @@ class LessonPlayerViewModel(
             playerError = state.playerError
         )
     }
-        .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
