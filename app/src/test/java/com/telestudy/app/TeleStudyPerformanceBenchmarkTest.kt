@@ -221,10 +221,14 @@ class TeleStudyPerformanceBenchmarkTest {
 
         val rng = Random(98765)
         val seekOffsets = LongArray(100) {
-            (rng.nextLong(0L, virtualSize - blockSize) and 0xFFFF_FFFFL)
+            rng.nextLong(0L, virtualSize - blockSize)
         }
+        fun byteAtOffset(absOffset: Long): Byte =
+            (((absOffset * 31L) xor (absOffset ushr 11)) and 0xFFL).toByte()
+
         val expectedBlocks = Array(100) { idx ->
-            ByteArray(blockSize) { b -> (((idx + 1) * 37 + b) and 0xFF).toByte() }
+            val base = seekOffsets[idx]
+            ByteArray(blockSize) { b -> byteAtOffset(base + b) }
         }
 
         RandomAccessFile(sparseFile, "rw").use { raf ->
