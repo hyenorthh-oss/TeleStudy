@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.drinkless.tdlib.TdApi
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -48,9 +49,11 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.rules.Timeout
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import java.time.LocalDate
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
@@ -62,6 +65,9 @@ class UiPipelineAnd60FpsRenderBenchmarkTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    @get:Rule
+    val testTimeout: Timeout = Timeout(45, TimeUnit.SECONDS)
 
     private lateinit var context: Context
     private lateinit var db: TeleStudyDatabase
@@ -163,34 +169,39 @@ class UiPipelineAnd60FpsRenderBenchmarkTest {
             LessonNoteEntity(
                 lessonMessageId = (n * 10).toLong(),
                 timestampMs = 30_000L,
-                content = "ChaveEspecial_$n",
+                content = "ChaveEspecial_${n}_FIM",
                 createdAt = n.toLong()
             )
         }
         db.lessonNoteDao().insertNotes(notes)
 
         val vm = CourseDetailViewModel(chatId = chatId, repository = repository)
-        val initial = vm.uiState.first { it.linearLessons.size == 2000 }
+        val initial = withTimeout(5_000L) { vm.uiState.first { it.linearLessons.size == 2000 } }
         assertEquals(40, initial.modules.size)
         assertTrue(initial.modules.first().isExpanded)
 
         val startMs = System.currentTimeMillis()
         // Rapid search & clear queries
         repeat(20) { step ->
-            vm.setSearchQuery("ChaveEspecial_${step + 1}")
-            val match = vm.uiState.first { it.linearLessons.size <= 15 && it.searchQuery == "ChaveEspecial_${step + 1}" }
-            assertTrue(match.linearLessons.any { it.messageId == ((step + 1) * 10).toLong() })
+            val q = "ChaveEspecial_${step + 1}_FIM"
+            vm.setSearchQuery(q)
+            val match = withTimeout(5_000L) {
+                vm.uiState.first { it.linearLessons.size == 1 && it.searchQuery == q }
+            }
+            assertEquals(((step + 1) * 10).toLong(), match.linearLessons.first().messageId)
         }
         vm.setSearchQuery("")
-        vm.uiState.first { it.linearLessons.size == 2000 && it.searchQuery.isEmpty() }
+        withTimeout(5_000L) { vm.uiState.first { it.linearLessons.size == 2000 && it.searchQuery.isEmpty() } }
 
         // Rapid module expand/collapse toggles
         repeat(20) { idx ->
             val modName = "Módulo ${(idx + 2).toString().padStart(2, '0')}"
             vm.toggleModuleExpanded(modName, false)
         }
-        val toggledState = vm.uiState.first { state ->
-            state.modules.count { it.isExpanded } >= 21
+        val toggledState = withTimeout(5_000L) {
+            vm.uiState.first { state ->
+                state.modules.count { it.isExpanded } >= 21
+            }
         }
         assertTrue(toggledState.modules.count { it.isExpanded } >= 21)
 
@@ -253,8 +264,10 @@ class UiPipelineAnd60FpsRenderBenchmarkTest {
             manager.removeOfflineOrCancel(i.toLong(), 10_000 + i)
         }
 
-        val settled = manager.states.first { map ->
-            (1..150).all { id -> map[id.toLong()]?.status == OfflineStatus.DOWNLOADED }
+        val settled = withTimeout(10_000L) {
+            manager.states.first { map ->
+                (1..150).all { id -> map[id.toLong()]?.status == OfflineStatus.DOWNLOADED }
+            }
         }
         assertEquals(1, maxConcurrent.get())
         assertEquals(OfflineStatus.DOWNLOADED, settled[1L]?.status)
@@ -275,7 +288,7 @@ class UiPipelineAnd60FpsRenderBenchmarkTest {
         )
 
         val vm = LessonPlayerViewModel(chatId = chatId, lessonMessageId = 1L, repository = repository)
-        vm.uiState.first { it.lesson != null && it.nextLessonMessageId == 2L }
+        withTimeout(5_000L) { vm.uiState.first { it.lesson != null && it.nextLessonMessageId == 2L } }
 
         val uiStateBeforeTicks = vm.uiState.value
         repeat(60) { tick ->
@@ -402,7 +415,7 @@ class UiPipelineAnd60FpsRenderBenchmarkTest {
         composeRule.waitUntil(5_000L) {
             composeRule.onAllNodesWithText("Anotações Rápidas").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("1.5x").performClick()
+        composeRule.onNodeWithText("1.0x").performClick()
         composeRule.onNodeWithContentDescription("Voltar").performClick()
         composeRule.waitUntil(5_000L) {
             composeRule.onAllNodesWithText("Linear").fetchSemanticsNodes().isNotEmpty()

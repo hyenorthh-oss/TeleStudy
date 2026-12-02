@@ -24,13 +24,19 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])
 class DatabaseAndRepositoryStressTest {
+
+    @get:Rule
+    val testTimeout: Timeout = Timeout(45, TimeUnit.SECONDS)
 
     private lateinit var context: Context
     private lateinit var db: TeleStudyDatabase

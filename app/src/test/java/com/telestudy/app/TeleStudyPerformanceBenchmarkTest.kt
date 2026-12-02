@@ -41,6 +41,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.rules.Timeout
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import java.io.RandomAccessFile
@@ -61,6 +62,9 @@ class TeleStudyPerformanceBenchmarkTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    @get:Rule
+    val testTimeout: Timeout = Timeout(45, TimeUnit.SECONDS)
 
     private lateinit var context: Context
     private lateinit var db: TeleStudyDatabase
@@ -392,7 +396,7 @@ class TeleStudyPerformanceBenchmarkTest {
             lesson = lesson,
             nextLessonMessageId = 1002L,
             notes = notes,
-            isPlaying = true
+            isPlaying = false
         )
 
         composeRule.setContent {
