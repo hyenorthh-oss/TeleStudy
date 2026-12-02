@@ -8,6 +8,9 @@ import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -225,7 +228,11 @@ internal fun TeleStudyRoot(
         Box(modifier = contentModifier) {
             NavHost(
                 navController = navController,
-                startDestination = Routes.COURSES
+                startDestination = Routes.COURSES,
+                enterTransition = { fadeIn(animationSpec = tween(160)) },
+                exitTransition = { fadeOut(animationSpec = tween(160)) },
+                popEnterTransition = { fadeIn(animationSpec = tween(160)) },
+                popExitTransition = { fadeOut(animationSpec = tween(160)) }
             ) {
                 composable(Routes.COURSES) {
                     val vm: CoursesViewModel = viewModel(
@@ -412,7 +419,8 @@ internal fun TeleStudyRoot(
                         onToggleBackgroundAudio = vm::toggleBackgroundAudio,
                         onAddNote = vm::addNote,
                         onDeleteNote = vm::deleteNote,
-                        onActivePlaybackChanged = onActivePlaybackChanged
+                        onActivePlaybackChanged = onActivePlaybackChanged,
+                        playbackClockFlow = vm.clockState
                     )
                 }
             }

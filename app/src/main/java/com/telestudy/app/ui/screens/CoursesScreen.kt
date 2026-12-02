@@ -372,6 +372,8 @@ private fun CourseShelfCard(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val coverPath = course.coverPath?.takeIf { it.isNotBlank() }
+            var coverLoadFailed by remember(coverPath) { mutableStateOf(false) }
             Box(
                 modifier = Modifier
                     .size(64.dp)
@@ -380,15 +382,21 @@ private fun CourseShelfCard(
                     .border(TeleStudyTheme.metrics.hairlineBorder, palette.border, coverCorner),
                 contentAlignment = Alignment.Center
             ) {
-                val coverFile = course.coverPath?.let { File(it) }
-                if (coverFile != null && coverFile.exists()) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(coverFile)
+                if (coverPath != null && !coverLoadFailed) {
+                    val coverRequest = remember(coverPath, context) {
+                        ImageRequest.Builder(context)
+                            .data(File(coverPath))
+                            .memoryCacheKey(coverPath)
+                            .diskCacheKey(coverPath)
                             .size(192)
-                            .build(),
+                            .crossfade(false)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = coverRequest,
                         contentDescription = course.title,
                         contentScale = ContentScale.Crop,
+                        onError = { coverLoadFailed = true },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -521,6 +529,8 @@ private fun TelegramChatPickerRow(
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            val avatarPath = chat.avatarPath?.takeIf { it.isNotBlank() }
+            var avatarLoadFailed by remember(avatarPath) { mutableStateOf(false) }
             Box(
                 modifier = Modifier
                     .size(44.dp)
@@ -528,15 +538,21 @@ private fun TelegramChatPickerRow(
                     .background(palette.surfaceElevated),
                 contentAlignment = Alignment.Center
             ) {
-                val avatarFile = chat.avatarPath?.let { File(it) }
-                if (avatarFile != null && avatarFile.exists()) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(avatarFile)
+                if (avatarPath != null && !avatarLoadFailed) {
+                    val avatarRequest = remember(avatarPath, context) {
+                        ImageRequest.Builder(context)
+                            .data(File(avatarPath))
+                            .memoryCacheKey(avatarPath)
+                            .diskCacheKey(avatarPath)
                             .size(128)
-                            .build(),
+                            .crossfade(false)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = avatarRequest,
                         contentDescription = chat.title,
                         contentScale = ContentScale.Crop,
+                        onError = { avatarLoadFailed = true },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {

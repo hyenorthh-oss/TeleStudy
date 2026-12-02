@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -113,6 +114,7 @@ fun StatsScreen(
             )
             Spacer(Modifier.height(12.dp))
 
+            val cellShape = remember { RoundedCornerShape(3.5.dp) }
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -135,14 +137,14 @@ fun StatsScreen(
                             Box(
                                 modifier = Modifier
                                     .size(16.dp)
-                                    .clip(RoundedCornerShape(3.5.dp))
+                                    .clip(cellShape)
                                     .background(cellColor)
                                     .then(
                                         if (isSelected) {
                                             Modifier.border(
                                                 1.5.dp,
                                                 palette.textPrimary,
-                                                RoundedCornerShape(3.5.dp)
+                                                cellShape
                                             )
                                         } else {
                                             Modifier

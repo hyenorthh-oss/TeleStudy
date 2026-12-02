@@ -6,12 +6,15 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import coil.request.CachePolicy
 import com.telestudy.app.data.backup.BackupManager
 import com.telestudy.app.data.local.TeleStudyDatabase
 import com.telestudy.app.data.preferences.UserPreferencesRepository
 import com.telestudy.app.data.repository.StudyRepository
 import com.telestudy.app.data.telegram.OfflineDownloadManager
 import com.telestudy.app.data.telegram.TdLibManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 class TeleStudyApplication : Application(), ImageLoaderFactory {
 
@@ -43,7 +46,8 @@ class TeleStudyApplication : Application(), ImageLoaderFactory {
             lessonDao = database.lessonDao(),
             scheduleDao = database.scheduleDao(),
             studyLogDao = database.studyLogDao(),
-            lessonNoteDao = database.lessonNoteDao()
+            lessonNoteDao = database.lessonNoteDao(),
+            database = database
         )
         tdLibManager = TdLibManager(
             context = this,
@@ -56,8 +60,16 @@ class TeleStudyApplication : Application(), ImageLoaderFactory {
         tdLibManager.startIfNeeded()
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun newImageLoader(): ImageLoader {
+        // Bound image decoding parallelism so scrolling thumbnails never starves video streaming or DB I/O.
+        val imageDispatcher = Dispatchers.IO.limitedParallelism(4)
         return ImageLoader.Builder(this)
+            .dispatcher(imageDispatcher)
+            .fetcherDispatcher(imageDispatcher)
+            .decoderDispatcher(imageDispatcher)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
             .memoryCache {
                 MemoryCache.Builder(this)
                     .maxSizePercent(0.25)
@@ -69,7 +81,7 @@ class TeleStudyApplication : Application(), ImageLoaderFactory {
                     .maxSizeBytes(250L * 1024L * 1024L)
                     .build()
             }
-            .crossfade(120)
+            .crossfade(false)
             .allowHardware(true)
             .bitmapConfig(Bitmap.Config.ARGB_8888)
             .respectCacheHeaders(false)

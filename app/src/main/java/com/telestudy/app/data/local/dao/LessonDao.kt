@@ -7,6 +7,13 @@ import androidx.room.Query
 import com.telestudy.app.data.local.entity.LessonEntity
 import kotlinx.coroutines.flow.Flow
 
+data class CourseStatsTuple(
+    val totalLessons: Int,
+    val completedLessons: Int,
+    val totalDurationSeconds: Long,
+    val watchedDurationSeconds: Long
+)
+
 @Dao
 interface LessonDao {
     @Query("SELECT * FROM lessons WHERE chatId = :chatId ORDER BY orderIndex ASC")
@@ -47,6 +54,25 @@ interface LessonDao {
 
     @Query("UPDATE lessons SET moduleName = :newModuleName WHERE messageId = :messageId")
     suspend fun moveLessonToModule(messageId: Long, newModuleName: String)
+
+    @Query(
+        """
+        SELECT
+            COUNT(*) AS totalLessons,
+            COALESCE(SUM(CASE WHEN isCompleted = 1 THEN 1 ELSE 0 END), 0) AS completedLessons,
+            COALESCE(SUM(durationSeconds), 0) AS totalDurationSeconds,
+            COALESCE(SUM(
+                CASE
+                    WHEN isCompleted = 1 THEN durationSeconds
+                    WHEN (lastPositionMs / 1000) > durationSeconds THEN durationSeconds
+                    ELSE (lastPositionMs / 1000)
+                END
+            ), 0) AS watchedDurationSeconds
+        FROM lessons
+        WHERE chatId = :chatId
+        """
+    )
+    suspend fun getCourseStats(chatId: Long): CourseStatsTuple
 
     @Query("SELECT COUNT(*) FROM lessons WHERE chatId = :chatId")
     suspend fun countTotalLessons(chatId: Long): Int

@@ -99,7 +99,8 @@ data class ScheduleSlotUiModel(
     val colorHex: Long,
     val targetMinutes: Int,
     val linkedCourseChatId: Long?,
-    val isCompletedToday: Boolean
+    val isCompletedToday: Boolean,
+    val isLightColor: Boolean = false
 )
 
 @Immutable

@@ -149,7 +149,7 @@ object ModuleParser {
             return formatHashtagModule(hashtagMatch.groupValues[1])
         }
 
-        if (MODULE_PREFIX_REGEX.matches(firstLine) || rawText.lines().size == 1 && firstLine.length <= 45) {
+        if (MODULE_PREFIX_REGEX.matches(firstLine) || (!rawText.contains('\n') && firstLine.length <= 45)) {
             return firstLine
                 .removePrefix("#")
                 .removePrefix("//")

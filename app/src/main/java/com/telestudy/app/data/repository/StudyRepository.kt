@@ -2,6 +2,8 @@ package com.telestudy.app.data.repository
 
 import android.content.Context
 import android.net.Uri
+import androidx.room.withTransaction
+import com.telestudy.app.data.local.TeleStudyDatabase
 import com.telestudy.app.data.local.dao.CourseDao
 import com.telestudy.app.data.local.dao.LessonDao
 import com.telestudy.app.data.local.dao.LessonNoteDao
@@ -26,7 +28,8 @@ class StudyRepository(
     private val lessonDao: LessonDao,
     private val scheduleDao: ScheduleDao,
     private val studyLogDao: StudyLogDao,
-    private val lessonNoteDao: LessonNoteDao
+    private val lessonNoteDao: LessonNoteDao,
+    private val database: TeleStudyDatabase? = null
 ) {
     fun observeCourses(): Flow<List<CourseEntity>> = courseDao.observeCourses()
 
@@ -118,27 +121,36 @@ class StudyRepository(
         durationMs: Long,
         forceComplete: Boolean? = null
     ) = withContext(Dispatchers.IO) {
-        val lesson = lessonDao.getLesson(messageId) ?: return@withContext
-        val safePosition = positionMs.coerceAtLeast(0L)
-        val effectiveDurationMs = durationMs.takeIf { it > 0L } ?: (lesson.durationSeconds * 1000L)
-        val reachedThreshold = effectiveDurationMs > 0L &&
-            safePosition >= (effectiveDurationMs * 0.90).toLong()
+        val block: suspend () -> Unit = {
+            val lesson = lessonDao.getLesson(messageId)
+            if (lesson != null) {
+                val safePosition = positionMs.coerceAtLeast(0L)
+                val effectiveDurationMs = durationMs.takeIf { it > 0L } ?: (lesson.durationSeconds * 1000L)
+                val reachedThreshold = effectiveDurationMs > 0L &&
+                    safePosition >= (effectiveDurationMs * 0.90).toLong()
 
-        val newlyCompleted = when (forceComplete) {
-            true -> true
-            false -> false
-            null -> lesson.isCompleted || reachedThreshold
+                val newlyCompleted = when (forceComplete) {
+                    true -> true
+                    false -> false
+                    null -> lesson.isCompleted || reachedThreshold
+                }
+
+                lessonDao.updateProgress(messageId, safePosition, newlyCompleted)
+                recalculateCourseStats(lesson.chatId, touchTimestamp = System.currentTimeMillis())
+
+                if (!lesson.isCompleted && newlyCompleted) {
+                    studyLogDao.addActivity(
+                        epochDay = LocalDate.now().toEpochDay(),
+                        addedMinutes = 0,
+                        addedLessons = 1
+                    )
+                }
+            }
         }
-
-        lessonDao.updateProgress(messageId, safePosition, newlyCompleted)
-        recalculateCourseStats(lesson.chatId, touchTimestamp = System.currentTimeMillis())
-
-        if (!lesson.isCompleted && newlyCompleted) {
-            studyLogDao.addActivity(
-                epochDay = LocalDate.now().toEpochDay(),
-                addedMinutes = 0,
-                addedLessons = 1
-            )
+        if (database != null) {
+            database.withTransaction { block() }
+        } else {
+            block()
         }
     }
 
@@ -146,28 +158,32 @@ class StudyRepository(
         withContext(Dispatchers.IO) {
             if (minutes <= 0) return@withContext
             val today = LocalDate.now().toEpochDay()
-            studyLogDao.addActivity(epochDay = today, addedMinutes = minutes, addedLessons = 0)
-            if (linkedCourseChatId != null) {
-                courseDao.addTodayStudiedMinutes(
-                    chatId = linkedCourseChatId,
-                    minutes = minutes,
-                    todayEpochDay = today,
-                    timestampMs = System.currentTimeMillis()
-                )
+            val block: suspend () -> Unit = {
+                studyLogDao.addActivity(epochDay = today, addedMinutes = minutes, addedLessons = 0)
+                if (linkedCourseChatId != null) {
+                    courseDao.addTodayStudiedMinutes(
+                        chatId = linkedCourseChatId,
+                        minutes = minutes,
+                        todayEpochDay = today,
+                        timestampMs = System.currentTimeMillis()
+                    )
+                }
+            }
+            if (database != null) {
+                database.withTransaction { block() }
+            } else {
+                block()
             }
         }
 
     private suspend fun recalculateCourseStats(chatId: Long, touchTimestamp: Long) {
-        val totalLessons = lessonDao.countTotalLessons(chatId)
-        val completedLessons = lessonDao.countCompletedLessons(chatId)
-        val totalDuration = lessonDao.sumTotalDurationSeconds(chatId)
-        val watchedDuration = lessonDao.sumWatchedDurationSeconds(chatId)
+        val stats = lessonDao.getCourseStats(chatId)
         courseDao.updateStats(
             chatId = chatId,
-            totalLessons = totalLessons,
-            completedLessons = completedLessons,
-            totalDurationSeconds = totalDuration,
-            watchedDurationSeconds = watchedDuration,
+            totalLessons = stats.totalLessons,
+            completedLessons = stats.completedLessons,
+            totalDurationSeconds = stats.totalDurationSeconds,
+            watchedDurationSeconds = stats.watchedDurationSeconds,
             touchTimestamp = touchTimestamp
         )
     }

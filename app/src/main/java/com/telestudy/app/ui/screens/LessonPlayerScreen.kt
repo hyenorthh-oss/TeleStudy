@@ -97,6 +97,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -107,9 +108,12 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.FileDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.telestudy.app.data.media.TdLibDataSource
@@ -125,7 +129,12 @@ import com.telestudy.app.ui.theme.TabularNumericStyle
 import com.telestudy.app.ui.theme.TeleStudyTheme
 import com.telestudy.app.ui.theme.bounceClick
 import com.telestudy.app.ui.util.TimeFormatters
+import com.telestudy.app.ui.viewmodel.PlaybackClockState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @OptIn(UnstableApi::class)
@@ -148,7 +157,8 @@ fun LessonPlayerScreen(
     onToggleBackgroundAudio: () -> Unit,
     onAddNote: (Long, String) -> Unit,
     onDeleteNote: (Long) -> Unit,
-    onActivePlaybackChanged: (Boolean) -> Unit
+    onActivePlaybackChanged: (Boolean) -> Unit,
+    playbackClockFlow: StateFlow<PlaybackClockState>? = null
 ) {
     val palette = TeleStudyTheme.palette
     val context = LocalContext.current
@@ -156,10 +166,17 @@ fun LessonPlayerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val activity = remember(context) { context.findActivity() }
     val lesson = uiState.lesson
+    val effectiveClockFlow = playbackClockFlow ?: remember {
+        MutableStateFlow(
+            PlaybackClockState(
+                currentPositionMs = uiState.currentPositionMs,
+                durationMs = uiState.durationMs,
+                studyTimerSeconds = uiState.studyTimerSeconds
+            )
+        )
+    }
 
     var controlsVisible by remember { mutableStateOf(true) }
-    var isScrubbing by remember { mutableStateOf(false) }
-    var scrubFraction by remember { mutableFloatStateOf(0f) }
     var noteInput by remember { mutableStateOf("") }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     var retryToken by remember { mutableIntStateOf(0) }
@@ -174,11 +191,18 @@ fun LessonPlayerScreen(
 
     val exoPlayer = remember(context, chatId, lessonMessageId) {
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
+            .setBufferDurationsMs(12_000, 60_000, 350, 900)
+            .setBackBuffer(15_000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
-        val builder = ExoPlayer.Builder(context)
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
+
+        val extractorsFactory = DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+
+        val builder = ExoPlayer.Builder(context, renderersFactory)
             .setLoadControl(loadControl)
             .setSeekBackIncrementMs(10_000L)
             .setSeekForwardIncrementMs(10_000L)
@@ -194,15 +218,20 @@ fun LessonPlayerScreen(
         if (tdLibManager != null) {
             builder.setMediaSourceFactory(
                 DefaultMediaSourceFactory(
-                    TdLibDataSource.Factory(tdLibManager, chatId, lessonMessageId)
+                    TdLibDataSource.Factory(tdLibManager, chatId, lessonMessageId),
+                    extractorsFactory
                 )
             )
+        } else {
+            builder.setMediaSourceFactory(DefaultMediaSourceFactory(context, extractorsFactory))
         }
 
-        builder.build()
+        builder.build().apply {
+            setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        }
     }
 
-    // Load media (streaming via TdLibDataSource or local fallback file)
+    // Load media (instant local file fast-path, fallback file, or reactive streaming via TdLibDataSource)
     LaunchedEffect(
         lesson?.messageId,
         lesson?.fileId,
@@ -218,16 +247,23 @@ fun LessonPlayerScreen(
             .setArtist(currentLesson.moduleName)
             .build()
 
-        val fallbackPath = uiState.fallbackLocalPath
-        if (!fallbackPath.isNullOrBlank()) {
-            val file = File(fallbackPath)
-            if (file.exists()) {
+        val directLocalPath = uiState.fallbackLocalPath ?: withContext(Dispatchers.IO) {
+            if (currentLesson.fileId != 0) tdLibManager?.getCompletedLocalPathFast(currentLesson.fileId)
+            else null
+        }
+
+        if (!directLocalPath.isNullOrBlank()) {
+            val fileExists = withContext(Dispatchers.IO) { File(directLocalPath).exists() }
+            if (fileExists) {
+                val file = File(directLocalPath)
                 val mediaItem = MediaItem.Builder()
                     .setUri(Uri.fromFile(file))
                     .setMediaMetadata(metadata)
                     .build()
-                val mediaSource = ProgressiveMediaSource.Factory(FileDataSource.Factory())
-                    .createMediaSource(mediaItem)
+                val mediaSource = ProgressiveMediaSource.Factory(
+                    FileDataSource.Factory(),
+                    DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
+                ).createMediaSource(mediaItem)
                 exoPlayer.setMediaSource(mediaSource)
                 val resumePos = currentLesson.lastPositionMs
                 if (resumePos > 2_000L && !currentLesson.isCompleted) {
@@ -387,10 +423,10 @@ fun LessonPlayerScreen(
             onPlaybackSnapshot(pos, dur, playing)
 
             tickCount++
-            if (tickCount % 10 == 0 && lesson != null && (playing || pos > 0L)) {
+            if (tickCount % 40 == 0 && lesson != null && (playing || pos > 0L)) {
                 onPersistProgress(pos, dur)
             }
-            delay(500L)
+            delay(250L)
         }
     }
 
@@ -401,8 +437,7 @@ fun LessonPlayerScreen(
         }
     }
 
-    val effectiveDurationMs = uiState.durationMs.takeIf { it > 0L }
-        ?: ((lesson?.durationSeconds ?: 0L) * 1000L)
+    val lessonFallbackDurationMs = ((lesson?.durationSeconds ?: 0L) * 1000L)
 
     Column(
         modifier = Modifier
@@ -457,26 +492,9 @@ fun LessonPlayerScreen(
                     )
                 }
         ) {
-            AndroidView(
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        useController = false
-                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                        player = exoPlayer
-                        playerViewRef = this
-                    }
-                },
-                update = { playerView ->
-                    playerViewRef = playerView
-                    if (playerView.player !== exoPlayer) {
-                        playerView.player = exoPlayer
-                    }
-                },
-                modifier = Modifier.fillMaxSize()
+            PlayerVideoSurface(
+                exoPlayer = exoPlayer,
+                onViewAttached = { playerViewRef = it }
             )
 
             // Discreet 2.0x long-press boost indicator at top of video
@@ -780,101 +798,19 @@ fun LessonPlayerScreen(
                                 }
                             }
 
-                            Column(
+                            PlayerBottomTimeline(
+                                playbackClockFlow = effectiveClockFlow,
+                                fallbackDurationMs = lessonFallbackDurationMs,
+                                speeds = speeds,
+                                activeSpeed = uiState.playbackSpeed,
+                                isFullscreen = uiState.isFullscreen,
+                                onSeekTo = { targetMs -> exoPlayer.seekTo(targetMs) },
+                                onSpeedChanged = onSpeedChanged,
+                                onToggleFullscreen = { onFullscreenChanged(!uiState.isFullscreen) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .align(Alignment.BottomCenter)
-                            ) {
-                                val currentFraction = if (isScrubbing) {
-                                    scrubFraction
-                                } else if (effectiveDurationMs > 0L) {
-                                    (uiState.currentPositionMs.toFloat() / effectiveDurationMs.toFloat())
-                                        .coerceIn(0f, 1f)
-                                } else {
-                                    0f
-                                }
-
-                                Slider(
-                                    value = currentFraction,
-                                    onValueChange = { fraction ->
-                                        isScrubbing = true
-                                        scrubFraction = fraction
-                                    },
-                                    onValueChangeFinished = {
-                                        val targetMs = (scrubFraction * effectiveDurationMs).toLong()
-                                        exoPlayer.seekTo(targetMs)
-                                        isScrubbing = false
-                                    },
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = palette.accent,
-                                        activeTrackColor = palette.accent,
-                                        inactiveTrackColor = Color.White.copy(alpha = 0.3f)
-                                    ),
-                                    modifier = Modifier.height(28.dp)
-                                )
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    val displayMs = if (isScrubbing) {
-                                        (scrubFraction * effectiveDurationMs).toLong()
-                                    } else {
-                                        uiState.currentPositionMs
-                                    }
-                                    Text(
-                                        text = "${TimeFormatters.formatTimestampMs(displayMs)} / ${TimeFormatters.formatTimestampMs(effectiveDurationMs)}",
-                                        style = MaterialTheme.typography.labelMedium.merge(TabularNumericStyle),
-                                        color = Color.White
-                                    )
-
-                                    Spacer(Modifier.width(10.dp))
-
-                                    LazyRow(
-                                        modifier = Modifier.weight(1f),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        items(speeds, key = { it }) { speed ->
-                                            val active = uiState.playbackSpeed == speed
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .background(
-                                                        if (active) palette.accent
-                                                        else Color.Black.copy(alpha = 0.5f)
-                                                    )
-                                                    .bounceClick { onSpeedChanged(speed) }
-                                                    .padding(horizontal = 7.dp, vertical = 4.dp)
-                                            ) {
-                                                Text(
-                                                    text = "${speed}x",
-                                                    style = MaterialTheme.typography.labelSmall
-                                                        .copy(fontWeight = FontWeight.SemiBold)
-                                                        .merge(TabularNumericStyle),
-                                                    color = if (active) palette.onAccent else Color.White
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    Spacer(Modifier.width(8.dp))
-
-                                    StudioIconButton(
-                                        icon = if (uiState.isFullscreen) {
-                                            Icons.Rounded.FullscreenExit
-                                        } else {
-                                            Icons.Rounded.Fullscreen
-                                        },
-                                        contentDescription = "Tela cheia",
-                                        onClick = { onFullscreenChanged(!uiState.isFullscreen) },
-                                        size = 34.dp,
-                                        iconSize = 20.dp,
-                                        containerColor = Color.Black.copy(alpha = 0.55f),
-                                        borderColor = Color.White.copy(alpha = 0.2f),
-                                        tint = Color.White
-                                    )
-                                }
-                            }
+                            )
                         }
                     }
                 }
@@ -908,27 +844,7 @@ fun LessonPlayerScreen(
                                 )
                             }
 
-                            Row(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(palette.surfaceCard)
-                                    .border(TeleStudyTheme.metrics.hairlineBorder, palette.border, CircleShape)
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Timer,
-                                    contentDescription = null,
-                                    tint = palette.accent,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = TimeFormatters.formatTimerClock(uiState.studyTimerSeconds),
-                                    style = MaterialTheme.typography.labelLarge.merge(TabularNumericStyle),
-                                    color = palette.textPrimary
-                                )
-                            }
+                            StudyTimerChip(playbackClockFlow = effectiveClockFlow)
                         }
 
                         if (uiState.isBackgroundAudioEnabled) {
@@ -981,32 +897,16 @@ fun LessonPlayerScreen(
                 }
 
                 item(key = "notes_input", contentType = "notes_input") {
-                    StudioCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = "Anotações Rápidas",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = palette.textPrimary
-                            )
-                            val currentStamp = TimeFormatters.formatTimestampMs(uiState.currentPositionMs)
-                            OutlinedTextField(
-                                value = noteInput,
-                                onValueChange = { noteInput = it },
-                                label = { Text("Adicionar nota em $currentStamp") },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            StudioPrimaryButton(
-                                text = "Salvar nota em $currentStamp",
-                                icon = Icons.Rounded.Add,
-                                enabled = noteInput.isNotBlank(),
-                                onClick = {
-                                    onAddNote(uiState.currentPositionMs, noteInput)
-                                    noteInput = ""
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                    QuickNoteInputCard(
+                        playbackClockFlow = effectiveClockFlow,
+                        noteInput = noteInput,
+                        onNoteInputChanged = { noteInput = it },
+                        onSaveNote = {
+                            val stamp = exoPlayer.currentPosition.coerceAtLeast(0L)
+                            onAddNote(stamp, noteInput)
+                            noteInput = ""
                         }
-                    }
+                    )
                 }
 
                 items(
@@ -1053,6 +953,210 @@ fun LessonPlayerScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun PlayerVideoSurface(
+    exoPlayer: ExoPlayer,
+    onViewAttached: (PlayerView) -> Unit
+) {
+    AndroidView(
+        factory = { ctx ->
+            PlayerView(ctx).apply {
+                useController = false
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                player = exoPlayer
+                onViewAttached(this)
+            }
+        },
+        update = { playerView ->
+            onViewAttached(playerView)
+            if (playerView.player !== exoPlayer) {
+                playerView.player = exoPlayer
+            }
+        },
+        modifier = Modifier.fillMaxSize()
+    )
+}
+
+@Composable
+private fun PlayerBottomTimeline(
+    playbackClockFlow: StateFlow<PlaybackClockState>,
+    fallbackDurationMs: Long,
+    speeds: List<Float>,
+    activeSpeed: Float,
+    isFullscreen: Boolean,
+    onSeekTo: (Long) -> Unit,
+    onSpeedChanged: (Float) -> Unit,
+    onToggleFullscreen: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = TeleStudyTheme.palette
+    val clock by playbackClockFlow.collectAsStateWithLifecycle()
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubFraction by remember { mutableFloatStateOf(0f) }
+
+    val effectiveDurationMs = clock.durationMs.takeIf { it > 0L } ?: fallbackDurationMs
+    val currentFraction = if (isScrubbing) {
+        scrubFraction
+    } else if (effectiveDurationMs > 0L) {
+        (clock.currentPositionMs.toFloat() / effectiveDurationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val displayMs = if (isScrubbing) {
+        (scrubFraction * effectiveDurationMs).toLong()
+    } else {
+        clock.currentPositionMs
+    }
+
+    Column(modifier = modifier) {
+        Slider(
+            value = currentFraction,
+            onValueChange = { fraction ->
+                isScrubbing = true
+                scrubFraction = fraction
+            },
+            onValueChangeFinished = {
+                val targetMs = (scrubFraction * effectiveDurationMs).toLong()
+                onSeekTo(targetMs)
+                isScrubbing = false
+            },
+            colors = SliderDefaults.colors(
+                thumbColor = palette.accent,
+                activeTrackColor = palette.accent,
+                inactiveTrackColor = Color.White.copy(alpha = 0.3f)
+            ),
+            modifier = Modifier.height(28.dp)
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "${TimeFormatters.formatTimestampMs(displayMs)} / ${TimeFormatters.formatTimestampMs(effectiveDurationMs)}",
+                style = MaterialTheme.typography.labelMedium.merge(TabularNumericStyle),
+                color = Color.White
+            )
+
+            Spacer(Modifier.width(10.dp))
+
+            LazyRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                items(speeds, key = { it }) { speed ->
+                    val active = activeSpeed == speed
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(
+                                if (active) palette.accent
+                                else Color.Black.copy(alpha = 0.5f)
+                            )
+                            .bounceClick { onSpeedChanged(speed) }
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "${speed}x",
+                            style = MaterialTheme.typography.labelSmall
+                                .copy(fontWeight = FontWeight.SemiBold)
+                                .merge(TabularNumericStyle),
+                            color = if (active) palette.onAccent else Color.White
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.width(8.dp))
+
+            StudioIconButton(
+                icon = if (isFullscreen) {
+                    Icons.Rounded.FullscreenExit
+                } else {
+                    Icons.Rounded.Fullscreen
+                },
+                contentDescription = "Tela cheia",
+                onClick = onToggleFullscreen,
+                size = 34.dp,
+                iconSize = 20.dp,
+                containerColor = Color.Black.copy(alpha = 0.55f),
+                borderColor = Color.White.copy(alpha = 0.2f),
+                tint = Color.White
+            )
+        }
+    }
+}
+
+@Composable
+private fun StudyTimerChip(
+    playbackClockFlow: StateFlow<PlaybackClockState>
+) {
+    val palette = TeleStudyTheme.palette
+    val clock by playbackClockFlow.collectAsStateWithLifecycle()
+
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(palette.surfaceCard)
+            .border(TeleStudyTheme.metrics.hairlineBorder, palette.border, CircleShape)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Timer,
+            contentDescription = null,
+            tint = palette.accent,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = TimeFormatters.formatTimerClock(clock.studyTimerSeconds),
+            style = MaterialTheme.typography.labelLarge.merge(TabularNumericStyle),
+            color = palette.textPrimary
+        )
+    }
+}
+
+@Composable
+private fun QuickNoteInputCard(
+    playbackClockFlow: StateFlow<PlaybackClockState>,
+    noteInput: String,
+    onNoteInputChanged: (String) -> Unit,
+    onSaveNote: () -> Unit
+) {
+    val palette = TeleStudyTheme.palette
+    val clock by playbackClockFlow.collectAsStateWithLifecycle()
+    val currentStamp = TimeFormatters.formatTimestampMs(clock.currentPositionMs)
+
+    StudioCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "Anotações Rápidas",
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.textPrimary
+            )
+            OutlinedTextField(
+                value = noteInput,
+                onValueChange = onNoteInputChanged,
+                label = { Text("Adicionar nota em $currentStamp") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            StudioPrimaryButton(
+                text = "Salvar nota em $currentStamp",
+                icon = Icons.Rounded.Add,
+                enabled = noteInput.isNotBlank(),
+                onClick = onSaveNote,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

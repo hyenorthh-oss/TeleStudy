@@ -44,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -109,6 +108,8 @@ fun ScheduleScreen(
         Spacer(Modifier.height(12.dp))
 
         // Compact 7-day weekly grid (all 7 columns visible side by side without horizontal scroll).
+        val dayShape = remember { RoundedCornerShape(10.dp) }
+        val blockShape = remember { RoundedCornerShape(7.dp) }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -116,7 +117,6 @@ fun ScheduleScreen(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             uiState.days.forEach { day ->
-                val dayShape = RoundedCornerShape(10.dp)
                 val borderColor = if (day.isToday) palette.accent else palette.border
                 val borderWidth = if (day.isToday) 1.25.dp else TeleStudyTheme.metrics.hairlineBorder
 
@@ -151,13 +151,12 @@ fun ScheduleScreen(
                             contentType = { "schedule_block" }
                         ) { slot ->
                             val blockColor = Color(slot.colorHex)
-                            val onBlockColor = if (blockColor.luminance() > 0.5f) {
+                            val onBlockColor = if (slot.isLightColor) {
                                 Color(0xFF09090B)
                             } else {
                                 Color.White
                             }
                             val isSelected = uiState.selectedSlot?.slotId == slot.slotId
-                            val blockShape = RoundedCornerShape(7.dp)
 
                             Column(
                                 modifier = Modifier

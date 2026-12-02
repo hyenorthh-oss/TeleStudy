@@ -1,5 +1,6 @@
 package com.telestudy.app.ui.viewmodel
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -17,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -24,6 +26,14 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+@Immutable
+data class PlaybackClockState(
+    val currentPositionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val studyTimerSeconds: Long = 0L
+)
 
 class LessonPlayerViewModel(
     private val chatId: Long,
@@ -37,9 +47,6 @@ class LessonPlayerViewModel(
         val isFullscreen: Boolean = false,
         val isTouchLocked: Boolean = false,
         val isInPipMode: Boolean = false,
-        val studyTimerSeconds: Long = 0L,
-        val currentPositionMs: Long = 0L,
-        val durationMs: Long = 0L,
         val isPlaying: Boolean = false,
         val isBackgroundAudioEnabled: Boolean = false,
         val fallbackLocalPath: String? = null,
@@ -50,9 +57,16 @@ class LessonPlayerViewModel(
     )
 
     private val runtime = MutableStateFlow(PlayerRuntimeState())
+    private val _clockState = MutableStateFlow(PlaybackClockState())
+    val clockState: StateFlow<PlaybackClockState> = _clockState.asStateFlow()
+
     private var studyTickerJob: Job? = null
     private var fallbackDownloadJob: Job? = null
     private var unpersistedStudySeconds = 0
+    @Volatile
+    private var lastPersistedPositionMs = -1L
+    @Volatile
+    private var prefetchedNextLessonId: Long? = null
 
     val uiState: StateFlow<PlayerUiState> = combine(
         repository.observeLesson(lessonMessageId),
@@ -61,10 +75,15 @@ class LessonPlayerViewModel(
         runtime
     ) { currentLesson, courseLessons, notes, state ->
         val currentIdx = courseLessons.indexOfFirst { it.messageId == lessonMessageId }
-        val nextId = if (currentIdx >= 0 && currentIdx + 1 < courseLessons.size) {
-            courseLessons[currentIdx + 1].messageId
+        val nextLesson = if (currentIdx >= 0 && currentIdx + 1 < courseLessons.size) {
+            courseLessons[currentIdx + 1]
         } else {
             null
+        }
+        val nextId = nextLesson?.messageId
+        if (nextLesson != null && nextLesson.fileId != 0 && prefetchedNextLessonId != nextLesson.messageId) {
+            prefetchedNextLessonId = nextLesson.messageId
+            tdLibManager?.prefetchLessonHeader(chatId, nextLesson.messageId, nextLesson.fileId)
         }
         val noteModels = notes.map {
             LessonNoteUiModel(
@@ -75,6 +94,7 @@ class LessonPlayerViewModel(
             )
         }.toImmutableList()
 
+        val clockSnap = _clockState.value
         PlayerUiState(
             lesson = currentLesson?.toUiModel(),
             nextLessonMessageId = nextId,
@@ -83,9 +103,9 @@ class LessonPlayerViewModel(
             isFullscreen = state.isFullscreen,
             isTouchLocked = state.isTouchLocked,
             isInPipMode = state.isInPipMode,
-            studyTimerSeconds = state.studyTimerSeconds,
-            currentPositionMs = state.currentPositionMs,
-            durationMs = state.durationMs,
+            studyTimerSeconds = clockSnap.studyTimerSeconds,
+            currentPositionMs = clockSnap.currentPositionMs,
+            durationMs = clockSnap.durationMs,
             isPlaying = state.isPlaying,
             isBackgroundAudioEnabled = state.isBackgroundAudioEnabled,
             fallbackLocalPath = state.fallbackLocalPath,
@@ -187,12 +207,19 @@ class LessonPlayerViewModel(
     }
 
     fun onPlaybackSnapshot(positionMs: Long, durationMs: Long, isPlaying: Boolean) {
-        runtime.update {
-            it.copy(
-                currentPositionMs = positionMs.coerceAtLeast(0L),
-                durationMs = durationMs.coerceAtLeast(0L),
-                isPlaying = isPlaying
-            )
+        val safePos = positionMs.coerceAtLeast(0L)
+        val safeDur = durationMs.coerceAtLeast(0L)
+        val prevClock = _clockState.value
+        if (prevClock.currentPositionMs != safePos || prevClock.durationMs != safeDur) {
+            _clockState.update {
+                it.copy(
+                    currentPositionMs = safePos,
+                    durationMs = safeDur
+                )
+            }
+        }
+        if (runtime.value.isPlaying != isPlaying) {
+            runtime.update { it.copy(isPlaying = isPlaying) }
         }
         if (isPlaying && studyTickerJob?.isActive != true) {
             startStudyTicker()
@@ -202,10 +229,15 @@ class LessonPlayerViewModel(
     }
 
     fun persistProgress(positionMs: Long, durationMs: Long) {
+        val safePos = positionMs.coerceAtLeast(0L)
+        if (lastPersistedPositionMs >= 0L && abs(safePos - lastPersistedPositionMs) < 1_000L) {
+            return
+        }
+        lastPersistedPositionMs = safePos
         CoroutineScope(Dispatchers.IO).launch {
             repository.saveLessonProgress(
                 messageId = lessonMessageId,
-                positionMs = positionMs,
+                positionMs = safePos,
                 durationMs = durationMs,
                 forceComplete = null
             )
@@ -213,13 +245,12 @@ class LessonPlayerViewModel(
     }
 
     fun markCompleted(completed: Boolean) {
-        val pos = runtime.value.currentPositionMs
-        val dur = runtime.value.durationMs
+        val snap = _clockState.value
         viewModelScope.launch(Dispatchers.IO) {
             repository.saveLessonProgress(
                 messageId = lessonMessageId,
-                positionMs = pos,
-                durationMs = dur,
+                positionMs = snap.currentPositionMs,
+                durationMs = snap.durationMs,
                 forceComplete = completed
             )
         }
@@ -263,7 +294,7 @@ class LessonPlayerViewModel(
             while (runtime.value.isPlaying) {
                 delay(1_000L)
                 if (!runtime.value.isPlaying) break
-                runtime.update { it.copy(studyTimerSeconds = it.studyTimerSeconds + 1L) }
+                _clockState.update { it.copy(studyTimerSeconds = it.studyTimerSeconds + 1L) }
                 unpersistedStudySeconds++
                 if (unpersistedStudySeconds >= 60) {
                     val mins = unpersistedStudySeconds / 60
@@ -278,7 +309,7 @@ class LessonPlayerViewModel(
         super.onCleared()
         fallbackDownloadJob?.cancel()
         studyTickerJob?.cancel()
-        val snap = runtime.value
+        val snap = _clockState.value
         CoroutineScope(Dispatchers.IO).launch {
             repository.saveLessonProgress(
                 messageId = lessonMessageId,

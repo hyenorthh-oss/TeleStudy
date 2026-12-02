@@ -10,6 +10,7 @@ import com.telestudy.app.data.telegram.OfflineDownloadRequest
 import com.telestudy.app.data.telegram.OfflineStatus
 import com.telestudy.app.data.telegram.TdLibManager
 import com.telestudy.app.ui.model.CourseDetailUiState
+import com.telestudy.app.ui.model.CourseUiModel
 import com.telestudy.app.ui.model.LessonUiModel
 import com.telestudy.app.ui.model.ModuleGroupUiModel
 import kotlinx.collections.immutable.toImmutableList
@@ -18,12 +19,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class CourseDetailViewModel(
     private val chatId: Long,
@@ -47,85 +49,158 @@ class CourseDetailViewModel(
         CourseControlsBundle(custom, overrides, query, offlineStates)
     }
 
-    val uiState: StateFlow<CourseDetailUiState> = combine(
-        repository.observeCourse(chatId),
-        repository.observeLessonsForCourse(chatId),
-        repository.observeNotesForCourse(chatId),
-        courseControlsFlow
-    ) { course, lessons, notes, controls ->
-        withContext(Dispatchers.Default) {
-            val notesByLesson = notes.groupBy { it.lessonMessageId }
-                .mapValues { (_, list) -> list.joinToString(" ") { it.content } }
-
-            val lessonModels = lessons.map { entity ->
-                val offline = controls.offlineStates[entity.messageId]
-                entity.toUiModel().copy(
-                    offlineStatus = offline?.status ?: OfflineStatus.NONE,
-                    offlineProgress = offline?.progress ?: 0f,
-                    notesSearchText = notesByLesson[entity.messageId].orEmpty()
-                )
+    // Stage 1: Heavy DB mapping & note grouping only run when DB rows actually change.
+    private val baseCourseDataFlow = combine(
+        repository.observeCourse(chatId).distinctUntilChanged(),
+        repository.observeLessonsForCourse(chatId).distinctUntilChanged(),
+        repository.observeNotesForCourse(chatId).distinctUntilChanged()
+    ) { course, lessons, notes ->
+        val notesByLesson = if (notes.isEmpty()) {
+            emptyMap()
+        } else {
+            val grouped = HashMap<Long, StringBuilder>()
+            for (note in notes) {
+                val sb = grouped.getOrPut(note.lessonMessageId) { StringBuilder() }
+                if (sb.isNotEmpty()) sb.append(' ')
+                sb.append(note.content)
             }
-
-            val trimmedQuery = controls.query.trim()
-            val filteredLessons = if (trimmedQuery.isEmpty()) {
-                lessonModels
-            } else {
-                lessonModels.filter { lesson ->
-                    lesson.title.contains(trimmedQuery, ignoreCase = true) ||
-                        lesson.moduleName.contains(trimmedQuery, ignoreCase = true) ||
-                        lesson.notesSearchText.contains(trimmedQuery, ignoreCase = true)
-                }
-            }
-
-            val groupedMap = filteredLessons.groupBy { it.moduleName }
-            val activeModuleName = lessonModels
-                .firstOrNull { !it.isCompleted && it.lastPositionMs > 0L }
-                ?.moduleName
-                ?: lessonModels.firstOrNull { !it.isCompleted }?.moduleName
-
-            val orderedModuleNames = LinkedHashSet<String>().apply {
-                groupedMap.keys.forEach { add(it) }
-                if (trimmedQuery.isEmpty()) {
-                    controls.customModules.forEach { add(it) }
-                }
-            }
-
-            val moduleGroups = orderedModuleNames.map { moduleName ->
-                val groupLessons = groupedMap[moduleName].orEmpty()
-                val completed = groupLessons.count { it.isCompleted }
-                val total = groupLessons.size
-                val progress = if (total > 0) completed.toFloat() / total.toFloat() else 0f
-                val isExpanded = if (trimmedQuery.isNotEmpty()) {
-                    true
-                } else {
-                    controls.overrides[moduleName] ?: (moduleName == activeModuleName)
-                }
-                ModuleGroupUiModel(
-                    moduleName = moduleName,
-                    lessons = groupLessons.toImmutableList(),
-                    completedCount = completed,
-                    totalCount = total,
-                    progressFraction = progress,
-                    isExpanded = isExpanded
-                )
-            }.toImmutableList()
-
-            val allModuleNames = LinkedHashSet<String>().apply {
-                lessonModels.forEach { add(it.moduleName) }
-                controls.customModules.forEach { add(it) }
-            }.toImmutableList()
-
-            CourseDetailUiState(
-                course = course?.toUiModel(),
-                viewMode = course?.viewMode ?: CourseEntity.VIEW_MODE_MODULES,
-                modules = moduleGroups,
-                linearLessons = filteredLessons.toImmutableList(),
-                customEmptyModules = allModuleNames,
-                searchQuery = controls.query
-            )
+            grouped.mapValues { it.value.toString() }
         }
+
+        val lessonModels = ArrayList<LessonUiModel>(lessons.size)
+        var firstResumeModule: String? = null
+        var firstIncompleteModule: String? = null
+        val uniqueModuleNames = LinkedHashSet<String>()
+
+        for (entity in lessons) {
+            val baseModel = entity.toUiModel()
+            val noteText = notesByLesson[entity.messageId].orEmpty()
+            val model = if (noteText.isEmpty()) baseModel else baseModel.copy(notesSearchText = noteText)
+            lessonModels.add(model)
+            uniqueModuleNames.add(model.moduleName)
+            if (!model.isCompleted) {
+                if (firstIncompleteModule == null) {
+                    firstIncompleteModule = model.moduleName
+                }
+                if (firstResumeModule == null && model.lastPositionMs > 0L) {
+                    firstResumeModule = model.moduleName
+                }
+            }
+        }
+
+        BaseCourseSnapshot(
+            course = course?.toUiModel(),
+            viewMode = course?.viewMode ?: CourseEntity.VIEW_MODE_MODULES,
+            lessons = lessonModels,
+            activeModuleName = firstResumeModule ?: firstIncompleteModule,
+            uniqueModuleNames = uniqueModuleNames
+        )
     }
-        .flowOn(Dispatchers.IO)
+        .onEach { snapshot ->
+            val missingThumbs = ArrayList<Int>()
+            val offlineCheckTargets = ArrayList<Pair<Long, Int>>()
+            for (lesson in snapshot.lessons) {
+                if (lesson.thumbnailPath == null && lesson.thumbnailFileId != 0) {
+                    missingThumbs.add(lesson.thumbnailFileId)
+                }
+                if (lesson.fileId != 0) {
+                    offlineCheckTargets.add(lesson.messageId to lesson.fileId)
+                }
+            }
+            if (missingThumbs.isNotEmpty()) {
+                tdLibManager?.requestThumbnailsBatch(missingThumbs)
+            }
+            if (offlineCheckTargets.isNotEmpty()) {
+                offlineDownloadManager?.refreshExistingStatusesBatch(offlineCheckTargets)
+            }
+        }
+        .flowOn(Dispatchers.Default)
+
+    // Stage 2: Fast in-memory filtering, offline overlay, and module grouping.
+    val uiState: StateFlow<CourseDetailUiState> = combine(
+        baseCourseDataFlow,
+        courseControlsFlow
+    ) { base, controls ->
+        val hasOfflineEntries = controls.offlineStates.isNotEmpty()
+        val patchedLessons = if (!hasOfflineEntries) {
+            base.lessons
+        } else {
+            base.lessons.map { lesson ->
+                val offline = controls.offlineStates[lesson.messageId]
+                if (offline != null &&
+                    (lesson.offlineStatus != offline.status || lesson.offlineProgress != offline.progress)
+                ) {
+                    lesson.copy(
+                        offlineStatus = offline.status,
+                        offlineProgress = offline.progress
+                    )
+                } else {
+                    lesson
+                }
+            }
+        }
+
+        val trimmedQuery = controls.query.trim()
+        val filteredLessons = if (trimmedQuery.isEmpty()) {
+            patchedLessons
+        } else {
+            patchedLessons.filter { lesson ->
+                lesson.title.contains(trimmedQuery, ignoreCase = true) ||
+                    lesson.moduleName.contains(trimmedQuery, ignoreCase = true) ||
+                    lesson.notesSearchText.contains(trimmedQuery, ignoreCase = true)
+            }
+        }
+
+        val groupedMap = filteredLessons.groupBy { it.moduleName }
+        val orderedModuleNames = LinkedHashSet<String>(groupedMap.size + controls.customModules.size).apply {
+            groupedMap.keys.forEach { add(it) }
+            if (trimmedQuery.isEmpty()) {
+                controls.customModules.forEach { add(it) }
+            }
+        }
+
+        val moduleGroups = orderedModuleNames.map { moduleName ->
+            val groupLessons = groupedMap[moduleName].orEmpty()
+            var completed = 0
+            for (l in groupLessons) {
+                if (l.isCompleted) completed++
+            }
+            val total = groupLessons.size
+            val progress = if (total > 0) completed.toFloat() / total.toFloat() else 0f
+            val isExpanded = if (trimmedQuery.isNotEmpty()) {
+                true
+            } else {
+                controls.overrides[moduleName] ?: (moduleName == base.activeModuleName)
+            }
+            ModuleGroupUiModel(
+                moduleName = moduleName,
+                lessons = groupLessons.toImmutableList(),
+                completedCount = completed,
+                totalCount = total,
+                progressFraction = progress,
+                isExpanded = isExpanded
+            )
+        }.toImmutableList()
+
+        val allModuleNames = if (controls.customModules.isEmpty()) {
+            base.uniqueModuleNames.toImmutableList()
+        } else {
+            LinkedHashSet<String>(base.uniqueModuleNames.size + controls.customModules.size).apply {
+                addAll(base.uniqueModuleNames)
+                addAll(controls.customModules)
+            }.toImmutableList()
+        }
+
+        CourseDetailUiState(
+            course = base.course,
+            viewMode = base.viewMode,
+            modules = moduleGroups,
+            linearLessons = filteredLessons.toImmutableList(),
+            customEmptyModules = allModuleNames,
+            searchQuery = controls.query
+        )
+    }
+        .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
@@ -215,6 +290,14 @@ class CourseDetailViewModel(
             repository.moveLessonToModule(messageId, targetModuleName)
         }
     }
+
+    private data class BaseCourseSnapshot(
+        val course: CourseUiModel?,
+        val viewMode: String,
+        val lessons: List<LessonUiModel>,
+        val activeModuleName: String?,
+        val uniqueModuleNames: Set<String>
+    )
 
     private data class CourseControlsBundle(
         val customModules: List<String>,

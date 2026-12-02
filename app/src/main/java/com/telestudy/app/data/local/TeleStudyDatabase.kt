@@ -46,6 +46,7 @@ abstract class TeleStudyDatabase : RoomDatabase() {
                     TeleStudyDatabase::class.java,
                     "telestudy.db"
                 )
+                    .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { INSTANCE = it }

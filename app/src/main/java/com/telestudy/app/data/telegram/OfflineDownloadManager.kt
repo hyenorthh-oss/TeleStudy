@@ -128,6 +128,41 @@ class OfflineDownloadManager(
         }
     }
 
+    fun refreshExistingStatusesBatch(lessons: List<Pair<Long, Int>>) {
+        if (lessons.isEmpty()) return
+        val currentMap = _states.value
+        val pending = lessons.filter { (msgId, fId) -> fId != 0 && !currentMap.containsKey(msgId) }
+        if (pending.isEmpty()) return
+
+        scope.launch {
+            val discovered = HashMap<Long, OfflineDownloadState>()
+            for ((msgId, fId) in pending) {
+                val file = gateway.getFileInfo(fId) ?: continue
+                val local = file.local
+                if (local != null && local.isDownloadingCompleted && !local.path.isNullOrBlank() && File(local.path).exists()) {
+                    discovered[msgId] = OfflineDownloadState(
+                        messageId = msgId,
+                        fileId = file.id,
+                        status = OfflineStatus.DOWNLOADED,
+                        progress = 1f,
+                        localPath = local.path
+                    )
+                }
+            }
+            if (discovered.isNotEmpty()) {
+                _states.update { current ->
+                    val next = current.toMutableMap()
+                    for ((msgId, state) in discovered) {
+                        if (!next.containsKey(msgId)) {
+                            next[msgId] = state
+                        }
+                    }
+                    next
+                }
+            }
+        }
+    }
+
     fun removeOfflineOrCancel(messageId: Long, fileId: Int) {
         scope.launch {
             val existingFileId = _states.value[messageId]?.fileId ?: fileId

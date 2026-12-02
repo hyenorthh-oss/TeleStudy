@@ -36,6 +36,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 sealed interface TdAuthState {
     data object Uninitialized : TdAuthState
@@ -91,6 +92,29 @@ interface TdLibStreamBridge {
     fun getFileSync(fileId: Int): TdApi.File?
     fun getFileDownloadedPrefixSizeSync(fileId: Int, offset: Long): Long
     fun requestDownloadAtOffset(fileId: Int, offset: Long, force: Boolean = false)
+
+    fun getCachedFileFast(fileId: Int): TdApi.File? = null
+
+    fun getCompletedLocalPathFast(fileId: Int): String? =
+        getCachedFileFast(fileId)?.local?.takeIf {
+            it.isDownloadingCompleted && !it.path.isNullOrBlank() && File(it.path).exists()
+        }?.path
+
+    fun currentFileUpdateSeq(fileId: Int): Long = 0L
+
+    fun awaitFileUpdate(fileId: Int, observedSeq: Long, timeoutMs: Long) {
+        if (timeoutMs <= 0L) return
+        try {
+            Thread.sleep(timeoutMs.coerceAtMost(25L))
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw InterruptedIOException("Playback sleep interrupted")
+        }
+    }
+
+    fun signalFileWaiters(fileId: Int) {}
+
+    fun prefetchLessonHeader(chatId: Long, messageId: Long, fallbackFileId: Int) {}
 }
 
 class TdLibManager(
@@ -119,13 +143,43 @@ class TdLibManager(
     val importProgress: StateFlow<ImportProgressState> = _importProgress.asStateFlow()
 
     private val fileCache = ConcurrentHashMap<Int, TdApi.File>()
+    private val resolvedMessageFileIds = ConcurrentHashMap<Long, Int>()
+    private val fileWaiters = ConcurrentHashMap<Int, FileWaitMonitor>()
     private val _fileUpdates = MutableSharedFlow<TdApi.File>(extraBufferCapacity = 256)
     val fileUpdates: SharedFlow<TdApi.File> = _fileUpdates.asSharedFlow()
     override val fileUpdatesFlow: Flow<TdApi.File> get() = fileUpdates
 
     private val lastDownloadOffsetRequest = ConcurrentHashMap<Int, Pair<Long, Long>>()
     private val requestedThumbIds = ConcurrentHashMap.newKeySet<Int>()
-    private val thumbnailQueue = Channel<Int>(capacity = 64)
+    private val pendingThumbIds = ConcurrentHashMap.newKeySet<Int>()
+    private val prefetchedLessonIds = ConcurrentHashMap.newKeySet<Long>()
+    private val thumbnailQueue = Channel<Int>(Channel.UNLIMITED)
+
+    private class FileWaitMonitor {
+        val seq = AtomicLong(0L)
+
+        fun signal() {
+            synchronized(this) {
+                seq.incrementAndGet()
+                @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
+                (this as Object).notifyAll()
+            }
+        }
+
+        fun awaitChange(observedSeq: Long, timeoutMs: Long) {
+            if (timeoutMs <= 0L || seq.get() != observedSeq) return
+            synchronized(this) {
+                if (seq.get() != observedSeq) return
+                try {
+                    @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
+                    (this as Object).wait(timeoutMs)
+                } catch (e: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw InterruptedIOException("Playback wait interrupted")
+                }
+            }
+        }
+    }
 
     init {
         startThumbnailWorker()
@@ -138,9 +192,11 @@ class TdLibManager(
                 val cached = fileCache[thumbFileId]
                 val local = cached?.local
                 if (local != null && local.isDownloadingCompleted && local.path.isNotBlank()) {
+                    pendingThumbIds.remove(thumbFileId)
                     lessonDao.updateThumbnailPathByFileId(thumbFileId, local.path)
                     continue
                 }
+                pendingThumbIds.add(thumbFileId)
                 sendIgnoreResult(TdApi.DownloadFile(thumbFileId, 4, 0L, 0L, false))
             }
         }
@@ -149,7 +205,18 @@ class TdLibManager(
     fun requestThumbnail(thumbnailFileId: Int) {
         if (thumbnailFileId == 0 || client == null) return
         if (!requestedThumbIds.add(thumbnailFileId)) return
+        pendingThumbIds.add(thumbnailFileId)
         thumbnailQueue.trySend(thumbnailFileId)
+    }
+
+    fun requestThumbnailsBatch(thumbnailFileIds: List<Int>) {
+        if (client == null || thumbnailFileIds.isEmpty()) return
+        for (thumbFileId in thumbnailFileIds) {
+            if (thumbFileId != 0 && requestedThumbIds.add(thumbFileId)) {
+                pendingThumbIds.add(thumbFileId)
+                thumbnailQueue.trySend(thumbFileId)
+            }
+        }
     }
 
     fun startIfNeeded() {
@@ -187,9 +254,14 @@ class TdLibManager(
             is TdApi.UpdateFile -> {
                 val file = obj.file ?: return
                 fileCache[file.id] = file
+                fileWaiters[file.id]?.signal()
                 _fileUpdates.tryEmit(file)
                 val local = file.local
-                if (local != null && local.isDownloadingCompleted && local.path.isNotBlank()) {
+                if (local != null &&
+                    local.isDownloadingCompleted &&
+                    local.path.isNotBlank() &&
+                    pendingThumbIds.remove(file.id)
+                ) {
                     scope.launch {
                         lessonDao.updateThumbnailPathByFileId(file.id, local.path)
                     }
@@ -463,22 +535,79 @@ class TdLibManager(
             }
         }
 
+    override fun getCachedFileFast(fileId: Int): TdApi.File? = fileCache[fileId]
+
+    override fun getCompletedLocalPathFast(fileId: Int): String? {
+        if (fileId == 0) return null
+        val cached = fileCache[fileId] ?: (sendBlocking(TdApi.GetFile(fileId), timeoutMs = 400L) as? TdApi.File)?.also {
+            fileCache[it.id] = it
+        }
+        val local = cached?.local ?: return null
+        if (!local.isDownloadingCompleted || local.path.isNullOrBlank()) return null
+        return if (File(local.path).exists()) local.path else null
+    }
+
+    override fun currentFileUpdateSeq(fileId: Int): Long =
+        fileWaiters.computeIfAbsent(fileId) { FileWaitMonitor() }.seq.get()
+
+    override fun awaitFileUpdate(fileId: Int, observedSeq: Long, timeoutMs: Long) {
+        fileWaiters.computeIfAbsent(fileId) { FileWaitMonitor() }.awaitChange(observedSeq, timeoutMs)
+    }
+
+    override fun signalFileWaiters(fileId: Int) {
+        fileWaiters[fileId]?.signal()
+    }
+
+    override fun prefetchLessonHeader(chatId: Long, messageId: Long, fallbackFileId: Int) {
+        if (client == null || messageId == 0L) return
+        if (!prefetchedLessonIds.add(messageId)) return
+        scope.launch {
+            val file = resolveFreshLessonFile(chatId, messageId, fallbackFileId) ?: return@launch
+            val local = file.local
+            if (local != null && local.isDownloadingCompleted && !local.path.isNullOrBlank()) {
+                return@launch
+            }
+            val downloadedPrefix = getFileDownloadedPrefixSizeSync(file.id, 0L)
+            if (downloadedPrefix < PREFETCH_HEADER_BYTES) {
+                sendIgnoreResult(TdApi.DownloadFile(file.id, 8, 0L, PREFETCH_HEADER_BYTES, false))
+            }
+        }
+    }
+
     override fun resolveFreshLessonFileSync(
         chatId: Long,
         messageId: Long,
         fallbackFileId: Int
     ): TdApi.File? {
+        val candidateFileId = resolvedMessageFileIds[messageId] ?: fallbackFileId
+        if (candidateFileId != 0) {
+            val cached = fileCache[candidateFileId]
+            val cachedLocal = cached?.local
+            if (cached != null && cachedLocal != null && cachedLocal.isDownloadingCompleted &&
+                !cachedLocal.path.isNullOrBlank() && File(cachedLocal.path).exists()
+            ) {
+                resolvedMessageFileIds[messageId] = cached.id
+                return cached
+            }
+            if (resolvedMessageFileIds.containsKey(messageId) && cached != null) {
+                return cached
+            }
+        }
+
         val messageObj = sendBlocking(TdApi.GetMessage(chatId, messageId))
         val freshFile = extractVideoFileFromMessage(messageObj)
         if (freshFile != null) {
             fileCache[freshFile.id] = freshFile
+            resolvedMessageFileIds[messageId] = freshFile.id
             val size = maxOf(freshFile.size, freshFile.expectedSize)
-            scope.launch {
-                lessonDao.updateFileMetadata(messageId, freshFile.id, size)
+            if (freshFile.id != fallbackFileId) {
+                scope.launch {
+                    lessonDao.updateFileMetadata(messageId, freshFile.id, size)
+                }
             }
             return freshFile
         }
-        return if (fallbackFileId != 0) getFileSync(fallbackFileId) else null
+        return if (candidateFileId != 0) getFileSync(candidateFileId) else null
     }
 
     override fun getFileSync(fileId: Int): TdApi.File? {
@@ -512,15 +641,29 @@ class TdLibManager(
         messageId: Long,
         fallbackFileId: Int
     ): TdApi.File? = withContext(Dispatchers.IO) {
+        val candidateFileId = resolvedMessageFileIds[messageId] ?: fallbackFileId
+        if (candidateFileId != 0) {
+            val cached = fileCache[candidateFileId]
+            val local = cached?.local
+            if (cached != null && local != null && local.isDownloadingCompleted &&
+                !local.path.isNullOrBlank() && File(local.path).exists()
+            ) {
+                resolvedMessageFileIds[messageId] = cached.id
+                return@withContext cached
+            }
+        }
         val messageObj = sendSuspend(TdApi.GetMessage(chatId, messageId))
         val freshFile = extractVideoFileFromMessage(messageObj)
         if (freshFile != null) {
             fileCache[freshFile.id] = freshFile
+            resolvedMessageFileIds[messageId] = freshFile.id
             val size = maxOf(freshFile.size, freshFile.expectedSize)
-            lessonDao.updateFileMetadata(messageId, freshFile.id, size)
+            if (freshFile.id != fallbackFileId) {
+                lessonDao.updateFileMetadata(messageId, freshFile.id, size)
+            }
             return@withContext freshFile
         }
-        if (fallbackFileId != 0) getFileInfo(fallbackFileId) else null
+        if (candidateFileId != 0) getFileInfo(candidateFileId) else null
     }
 
     fun downloadFullFileForFallback(
@@ -669,8 +812,17 @@ class TdLibManager(
                 File(tdFilesDir, folder).deleteRecursively()
             }
             requestedThumbIds.clear()
+            pendingThumbIds.clear()
+            resolvedMessageFileIds.clear()
+            prefetchedLessonIds.clear()
+            lastDownloadOffsetRequest.clear()
+            fileWaiters.clear()
             cleared
         }
+
+    companion object {
+        private const val PREFETCH_HEADER_BYTES = 1_048_576L
+    }
 
     suspend fun logout() {
         withContext(Dispatchers.IO) {

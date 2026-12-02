@@ -1,6 +1,10 @@
 package com.telestudy.app.ui.viewmodel
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.lifecycle.ViewModel
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.telestudy.app.data.local.entity.ScheduleSlotEntity
@@ -47,16 +51,18 @@ class ScheduleViewModel(
         val todayEpoch = today.toEpochDay()
 
         val allSlots = slotRows.map { item ->
+            val colorHex = item.subject.colorHex
             ScheduleSlotUiModel(
                 slotId = item.slot.id,
                 dayOfWeek = item.slot.dayOfWeek,
                 subjectId = item.subject.id,
                 subjectName = item.subject.name,
                 shortName = item.subject.shortName,
-                colorHex = item.subject.colorHex,
+                colorHex = colorHex,
                 targetMinutes = item.slot.targetMinutes,
                 linkedCourseChatId = item.subject.linkedCourseChatId,
-                isCompletedToday = item.slot.completedDateEpochDay == todayEpoch
+                isCompletedToday = item.slot.completedDateEpochDay == todayEpoch,
+                isLightColor = Color(colorHex).luminance() > 0.5f
             )
         }
 

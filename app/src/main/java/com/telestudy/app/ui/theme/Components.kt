@@ -1,14 +1,12 @@
 package com.telestudy.app.ui.theme
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,46 +27,131 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+private val BounceSpringSpec = spring<Float>(
+    dampingRatio = 0.65f,
+    stiffness = Spring.StiffnessMedium
+)
+
+fun Modifier.bouncePressScale(
+    enabled: Boolean = true,
+    pressedScale: Float = 0.96f
+): Modifier = this then BouncePressScaleElement(enabled = enabled, pressedScale = pressedScale)
 
 fun Modifier.bounceClick(
     enabled: Boolean = true,
     pressedScale: Float = 0.96f,
     onClick: () -> Unit
-): Modifier = composed {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled) pressedScale else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.65f,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "bounceScale"
+): Modifier = this
+    .bouncePressScale(enabled = enabled, pressedScale = pressedScale)
+    .clickable(
+        interactionSource = null,
+        indication = null,
+        enabled = enabled,
+        onClick = onClick
     )
-    this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
+
+private data class BouncePressScaleElement(
+    val enabled: Boolean,
+    val pressedScale: Float
+) : ModifierNodeElement<BouncePressScaleNode>() {
+    override fun create(): BouncePressScaleNode = BouncePressScaleNode(enabled, pressedScale)
+
+    override fun update(node: BouncePressScaleNode) {
+        node.enabled = enabled
+        node.pressedScale = pressedScale
+        if (!enabled) {
+            node.releaseToRest()
         }
-        .clickable(
-            interactionSource = interactionSource,
-            indication = null,
-            enabled = enabled,
-            onClick = onClick
-        )
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "bouncePressScale"
+        properties["enabled"] = enabled
+        properties["pressedScale"] = pressedScale
+    }
+}
+
+private class BouncePressScaleNode(
+    var enabled: Boolean,
+    var pressedScale: Float
+) : Modifier.Node(), LayoutModifierNode, PointerInputModifierNode {
+
+    private val scaleAnim = Animatable(1f)
+    private var animJob: Job? = null
+    private var currentlyPressed = false
+
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints
+    ): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) {
+            val scale = scaleAnim.value
+            if (scale == 1f) {
+                placeable.place(0, 0)
+            } else {
+                placeable.placeWithLayer(0, 0) {
+                    scaleX = scale
+                    scaleY = scale
+                }
+            }
+        }
+    }
+
+    override fun onPointerEvent(
+        pointerEvent: PointerEvent,
+        pass: PointerEventPass,
+        bounds: IntSize
+    ) {
+        if (pass != PointerEventPass.Initial || !enabled) return
+        val anyPressed = pointerEvent.changes.any { it.pressed && !it.isConsumed }
+        if (anyPressed != currentlyPressed) {
+            currentlyPressed = anyPressed
+            animateTo(if (anyPressed) pressedScale else 1f)
+        }
+    }
+
+    override fun onCancelPointerInput() {
+        releaseToRest()
+    }
+
+    fun releaseToRest() {
+        if (currentlyPressed || scaleAnim.targetValue != 1f) {
+            currentlyPressed = false
+            animateTo(1f)
+        }
+    }
+
+    private fun animateTo(target: Float) {
+        if (!isAttached) return
+        animJob?.cancel()
+        animJob = coroutineScope.launch {
+            scaleAnim.animateTo(target, BounceSpringSpec)
+        }
+    }
 }
 
 @Composable

@@ -1,16 +1,11 @@
 package com.telestudy.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,7 +56,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,7 +65,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -95,6 +88,7 @@ import com.telestudy.app.ui.theme.StudioSegmentedRow
 import com.telestudy.app.ui.theme.TabularNumericStyle
 import com.telestudy.app.ui.theme.TeleStudyTheme
 import com.telestudy.app.ui.theme.bounceClick
+import com.telestudy.app.ui.theme.bouncePressScale
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -129,25 +123,9 @@ fun CourseDetailScreen(
     var movingLesson by remember { mutableStateOf<LessonUiModel?>(null) }
     var offlineMenuLesson by remember { mutableStateOf<LessonUiModel?>(null) }
 
-    val filteredModules by remember(uiState.modules, uiState.searchQuery) {
-        derivedStateOf {
-            val q = uiState.searchQuery.trim()
-            if (q.isEmpty()) uiState.modules
-            else uiState.modules.filter { it.lessons.isNotEmpty() }
-        }
-    }
-
-    val filteredLinear by remember(uiState.linearLessons, uiState.searchQuery) {
-        derivedStateOf {
-            val q = uiState.searchQuery.trim()
-            if (q.isEmpty()) uiState.linearLessons
-            else uiState.linearLessons.filter { lesson ->
-                lesson.title.contains(q, ignoreCase = true) ||
-                    lesson.moduleName.contains(q, ignoreCase = true) ||
-                    lesson.notesSearchText.contains(q, ignoreCase = true)
-            }
-        }
-    }
+    // CourseDetailViewModel already filters & groups on Dispatchers.Default.
+    val filteredModules = uiState.modules
+    val filteredLinear = uiState.linearLessons
 
     Column(
         modifier = Modifier
@@ -170,23 +148,32 @@ fun CourseDetailScreen(
                 iconSize = 18.dp
             )
             Spacer(Modifier.width(12.dp))
+            val headerCoverShape = remember { RoundedCornerShape(10.dp) }
+            val coverPath = course?.coverPath?.takeIf { it.isNotBlank() }
+            var coverLoadFailed by remember(coverPath) { mutableStateOf(false) }
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(headerCoverShape)
                     .background(palette.surfaceCard)
-                    .border(TeleStudyTheme.metrics.hairlineBorder, palette.border, RoundedCornerShape(10.dp)),
+                    .border(TeleStudyTheme.metrics.hairlineBorder, palette.border, headerCoverShape),
                 contentAlignment = Alignment.Center
             ) {
-                val coverFile = course?.coverPath?.let { File(it) }
-                if (coverFile != null && coverFile.exists()) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(coverFile)
+                if (coverPath != null && !coverLoadFailed) {
+                    val coverRequest = remember(coverPath, context) {
+                        ImageRequest.Builder(context)
+                            .data(File(coverPath))
+                            .memoryCacheKey(coverPath)
+                            .diskCacheKey(coverPath)
                             .size(128)
-                            .build(),
+                            .crossfade(false)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = coverRequest,
                         contentDescription = course.title,
                         contentScale = ContentScale.Crop,
+                        onError = { coverLoadFailed = true },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -637,41 +624,28 @@ private fun LessonRowCard(
     lesson: LessonUiModel,
     showModuleLabel: Boolean,
     onRequestThumbnail: (Int) -> Unit,
-    onRefreshOfflineStatus: (LessonUiModel) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onRefreshOfflineStatus: (LessonUiModel) -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onMove: () -> Unit
 ) {
     val palette = TeleStudyTheme.palette
     val context = LocalContext.current
-    val thumbShape = RoundedCornerShape(8.dp)
-    val cardShape = RoundedCornerShape(TeleStudyTheme.metrics.cardCornerRadius)
+    val thumbShape = remember { RoundedCornerShape(8.dp) }
+    val durationShape = remember { RoundedCornerShape(4.dp) }
+    val cardCorner = TeleStudyTheme.metrics.cardCornerRadius
+    val cardShape = remember(cardCorner) { RoundedCornerShape(cardCorner) }
 
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.985f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
-        label = "lessonBounce"
-    )
-
-    LaunchedEffect(lesson.messageId, lesson.thumbnailPath, lesson.thumbnailFileId) {
-        if (lesson.thumbnailPath == null && lesson.thumbnailFileId != 0) {
-            onRequestThumbnail(lesson.thumbnailFileId)
-        }
-        onRefreshOfflineStatus(lesson)
-    }
+    val thumbPath = lesson.thumbnailPath?.takeIf { it.isNotBlank() }
+    var thumbLoadFailed by remember(thumbPath) { mutableStateOf(false) }
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .bouncePressScale(pressedScale = 0.985f)
             .clip(cardShape)
             .combinedClickable(
-                interactionSource = interactionSource,
+                interactionSource = null,
                 indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick
@@ -694,15 +668,26 @@ private fun LessonRowCard(
                     .background(palette.background)
                     .border(TeleStudyTheme.metrics.hairlineBorder, palette.border, thumbShape)
             ) {
-                val thumbFile = lesson.thumbnailPath?.let { File(it) }
-                if (thumbFile != null && thumbFile.exists()) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(thumbFile)
+                if (thumbPath != null && !thumbLoadFailed) {
+                    val thumbRequest = remember(thumbPath, context) {
+                        ImageRequest.Builder(context)
+                            .data(File(thumbPath))
+                            .memoryCacheKey(thumbPath)
+                            .diskCacheKey(thumbPath)
                             .size(320, 180)
-                            .build(),
+                            .crossfade(false)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = thumbRequest,
                         contentDescription = lesson.title,
                         contentScale = ContentScale.Crop,
+                        onError = {
+                            thumbLoadFailed = true
+                            if (lesson.thumbnailFileId != 0) {
+                                onRequestThumbnail(lesson.thumbnailFileId)
+                            }
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -731,7 +716,7 @@ private fun LessonRowCard(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(4.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(durationShape)
                         .background(Color.Black.copy(alpha = 0.78f))
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 ) {
