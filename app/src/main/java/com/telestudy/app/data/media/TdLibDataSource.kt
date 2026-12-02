@@ -267,6 +267,9 @@ class TdLibDataSource(
         if (bytesRead > 0) {
             currentPosition += bytesRead
             rafPosition += bytesRead
+            if (!isFileCompleted) {
+                tdLibManager.requestDownloadAtOffset(fileId, currentPosition, force = false)
+            }
             if (bytesRemaining != C.LENGTH_UNSET.toLong()) {
                 bytesRemaining = (bytesRemaining - bytesRead).coerceAtLeast(0L)
             }

@@ -11,8 +11,9 @@ import com.telestudy.app.ui.model.LessonNoteUiModel
 import com.telestudy.app.ui.model.PlayerUiState
 import com.telestudy.app.ui.util.TimeFormatters
 import kotlinx.collections.immutable.toImmutableList
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -234,7 +235,7 @@ class LessonPlayerViewModel(
             return
         }
         lastPersistedPositionMs = safePos
-        CoroutineScope(Dispatchers.IO).launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repository.saveLessonProgress(
                 messageId = lessonMessageId,
                 positionMs = safePos,
@@ -305,12 +306,13 @@ class LessonPlayerViewModel(
         }
     }
 
-    override fun onCleared() {
+    @OptIn(DelicateCoroutinesApi::class)
+    public override fun onCleared() {
         super.onCleared()
         fallbackDownloadJob?.cancel()
         studyTickerJob?.cancel()
         val snap = _clockState.value
-        CoroutineScope(Dispatchers.IO).launch {
+        GlobalScope.launch(Dispatchers.IO) {
             repository.saveLessonProgress(
                 messageId = lessonMessageId,
                 positionMs = snap.currentPositionMs,

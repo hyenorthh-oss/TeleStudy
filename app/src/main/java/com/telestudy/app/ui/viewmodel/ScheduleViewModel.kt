@@ -3,8 +3,6 @@ package com.telestudy.app.ui.viewmodel
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.lifecycle.ViewModel
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.telestudy.app.data.local.entity.ScheduleSlotEntity

@@ -70,6 +70,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -117,6 +118,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.telestudy.app.data.media.TdLibDataSource
+import com.telestudy.app.data.telegram.TdLibManager
 import com.telestudy.app.data.telegram.TdLibStreamBridge
 import com.telestudy.app.player.ActiveMediaBridge
 import com.telestudy.app.player.PlaybackService
@@ -166,7 +168,7 @@ fun LessonPlayerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val activity = remember(context) { context.findActivity() }
     val lesson = uiState.lesson
-    val effectiveClockFlow = playbackClockFlow ?: remember {
+    val fallbackClockFlow = remember {
         MutableStateFlow(
             PlaybackClockState(
                 currentPositionMs = uiState.currentPositionMs,
@@ -175,6 +177,19 @@ fun LessonPlayerScreen(
             )
         )
     }
+    if (playbackClockFlow == null) {
+        SideEffect {
+            val next = PlaybackClockState(
+                currentPositionMs = uiState.currentPositionMs,
+                durationMs = uiState.durationMs,
+                studyTimerSeconds = uiState.studyTimerSeconds
+            )
+            if (fallbackClockFlow.value != next) {
+                fallbackClockFlow.value = next
+            }
+        }
+    }
+    val effectiveClockFlow = playbackClockFlow ?: fallbackClockFlow
 
     var controlsVisible by remember { mutableStateOf(true) }
     var noteInput by remember { mutableStateOf("") }
@@ -191,7 +206,7 @@ fun LessonPlayerScreen(
 
     val exoPlayer = remember(context, chatId, lessonMessageId) {
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(12_000, 60_000, 350, 900)
+            .setBufferDurationsMs(15_000, 50_000, 450, 1_200)
             .setBackBuffer(15_000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
@@ -271,6 +286,9 @@ fun LessonPlayerScreen(
                 }
                 exoPlayer.prepare()
                 exoPlayer.playWhenReady = true
+                uiState.nextLessonMessageId?.let { nextId ->
+                    (tdLibManager as? TdLibManager)?.prefetchLessonStart(chatId, nextId, 0)
+                }
                 return@LaunchedEffect
             }
         }
@@ -291,6 +309,9 @@ fun LessonPlayerScreen(
             }
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
+            uiState.nextLessonMessageId?.let { nextId ->
+                (tdLibManager as? TdLibManager)?.prefetchLessonStart(chatId, nextId, 0)
+            }
         }
     }
 

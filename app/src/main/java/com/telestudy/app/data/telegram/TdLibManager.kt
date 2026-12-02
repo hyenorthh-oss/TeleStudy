@@ -559,17 +559,21 @@ class TdLibManager(
     }
 
     override fun prefetchLessonHeader(chatId: Long, messageId: Long, fallbackFileId: Int) {
+        prefetchLessonStart(chatId, messageId, fallbackFileId)
+    }
+
+    fun prefetchLessonStart(chatId: Long, messageId: Long, fileId: Int) {
         if (client == null || messageId == 0L) return
         if (!prefetchedLessonIds.add(messageId)) return
         scope.launch {
-            val file = resolveFreshLessonFile(chatId, messageId, fallbackFileId) ?: return@launch
-            val local = file.local
+            val resolvedFile = resolveFreshLessonFile(chatId, messageId, fileId) ?: return@launch
+            val local = resolvedFile.local
             if (local != null && local.isDownloadingCompleted && !local.path.isNullOrBlank()) {
                 return@launch
             }
-            val downloadedPrefix = getFileDownloadedPrefixSizeSync(file.id, 0L)
-            if (downloadedPrefix < PREFETCH_HEADER_BYTES) {
-                sendIgnoreResult(TdApi.DownloadFile(file.id, 8, 0L, PREFETCH_HEADER_BYTES, false))
+            val downloadedPrefix = getFileDownloadedPrefixSizeSync(resolvedFile.id, 0L)
+            if (downloadedPrefix < PREFETCH_START_BYTES) {
+                sendIgnoreResult(TdApi.DownloadFile(resolvedFile.id, 4, 0L, PREFETCH_START_BYTES, false))
             }
         }
     }
@@ -582,14 +586,28 @@ class TdLibManager(
         val candidateFileId = resolvedMessageFileIds[messageId] ?: fallbackFileId
         if (candidateFileId != 0) {
             val cached = fileCache[candidateFileId]
+                ?: (sendBlocking(TdApi.GetFile(candidateFileId), timeoutMs = 400L) as? TdApi.File)?.also {
+                    fileCache[it.id] = it
+                }
             val cachedLocal = cached?.local
-            if (cached != null && cachedLocal != null && cachedLocal.isDownloadingCompleted &&
-                !cachedLocal.path.isNullOrBlank() && File(cachedLocal.path).exists()
-            ) {
+            val hasFastLocalData = cachedLocal != null && (
+                (cachedLocal.isDownloadingCompleted && !cachedLocal.path.isNullOrBlank() && File(cachedLocal.path).exists()) ||
+                    cachedLocal.downloadedPrefixSize > 0L
+                )
+            if (cached != null && hasFastLocalData) {
                 resolvedMessageFileIds[messageId] = cached.id
-                return cached
-            }
-            if (resolvedMessageFileIds.containsKey(messageId) && cached != null) {
+                scope.launch {
+                    val msgObj = sendSuspend(TdApi.GetMessage(chatId, messageId))
+                    val fresh = extractVideoFileFromMessage(msgObj)
+                    if (fresh != null) {
+                        fileCache[fresh.id] = fresh
+                        resolvedMessageFileIds[messageId] = fresh.id
+                        val size = maxOf(fresh.size, fresh.expectedSize)
+                        if (fresh.id != candidateFileId) {
+                            lessonDao.updateFileMetadata(messageId, fresh.id, size)
+                        }
+                    }
+                }
                 return cached
             }
         }
@@ -629,11 +647,15 @@ class TdLibManager(
         val safeOffset = offset.coerceAtLeast(0L)
         val now = System.currentTimeMillis()
         val previous = lastDownloadOffsetRequest[fileId]
-        if (!force && previous != null && previous.first == safeOffset && now - previous.second < 250L) {
+        val movedEnough = previous == null ||
+            safeOffset < previous.first ||
+            (safeOffset - previous.first) > SLIDING_WINDOW_STEP_BYTES
+        val elapsedEnough = previous == null || (now - previous.second) >= SLIDING_WINDOW_THROTTLE_MS
+        if (!force && !movedEnough && !elapsedEnough) {
             return
         }
         lastDownloadOffsetRequest[fileId] = safeOffset to now
-        sendIgnoreResult(TdApi.DownloadFile(fileId, 32, safeOffset, 0L, false))
+        sendIgnoreResult(TdApi.DownloadFile(fileId, 32, safeOffset, SLIDING_WINDOW_SIZE_BYTES, false))
     }
 
     override suspend fun resolveFreshLessonFile(
@@ -821,7 +843,10 @@ class TdLibManager(
         }
 
     companion object {
-        private const val PREFETCH_HEADER_BYTES = 1_048_576L
+        private const val PREFETCH_START_BYTES = 1_572_864L
+        private const val SLIDING_WINDOW_SIZE_BYTES = 3L * 1024L * 1024L
+        private const val SLIDING_WINDOW_STEP_BYTES = 1_048_576L
+        private const val SLIDING_WINDOW_THROTTLE_MS = 300L
     }
 
     suspend fun logout() {
