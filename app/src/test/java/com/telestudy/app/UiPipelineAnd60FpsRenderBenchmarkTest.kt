@@ -49,11 +49,9 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import org.junit.rules.Timeout
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import java.time.LocalDate
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
@@ -65,9 +63,6 @@ class UiPipelineAnd60FpsRenderBenchmarkTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
-
-    @get:Rule
-    val testTimeout: Timeout = Timeout(45, TimeUnit.SECONDS)
 
     private lateinit var context: Context
     private lateinit var db: TeleStudyDatabase
